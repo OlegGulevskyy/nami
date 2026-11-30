@@ -1,28 +1,45 @@
-# Automatic GitHub releases
+# Releases
 
-Once the workflow is merged and the six Actions secrets below are configured,
-open **GitHub → Releases → Draft a new release**, choose a new tag such as
-`v0.1.1` from the current `master`, and click **Publish release**. Leave the
-release notes blank. Publishing the release is the intentional publishing action.
-Drafts and prereleases do not distribute updates.
+Release from this Mac, from the repository root:
 
-GitHub Actions runs tests, builds the Apple Silicon app, signs it with Developer
-ID, notarizes it with Apple, signs the update with Sparkle, uploads the ZIP and
-`appcast.xml` to that release, then advances the stable update feed. Nothing
-needs to run on your Mac. The release is visible immediately; its downloads and
-in-app update become available after the workflow completes.
+```sh
+make release                  # next patch version, e.g. 1.1.3 → 1.1.4
+make release VERSION=1.2.0    # a specific version
+make release NOTES="Fixes the paste delay." TEST=1
+```
 
-The version comes from the tag. The build number is automatically chosen above
-both the workflow run number and the current published build. Release versions
-must increase. Tags must have the form `vMAJOR.MINOR.PATCH` without leading zeros
-or prerelease suffixes. Never move or reuse a published version tag.
+It releases the current commit, which must be committed and on GitHub `master`.
+It builds with the local build cache, signs with the Developer ID certificate in
+Keychain, notarizes with the `nami-notary` profile, signs the update with the
+Sparkle key in Keychain, creates the GitHub release and tag, uploads the ZIP and
+`appcast.xml`, then advances the stable update feed. A small change takes about
+two to three minutes. Release notes default to the commit subjects since the last
+release. Tests run only with `TEST=1`. If anything fails before publishing,
+nothing is released; run it again.
+
+One-time setup on the Mac: `xcrun notarytool store-credentials nami-notary`
+(Apple ID, team ID, and an app-specific password), `gh auth login`, and the
+Developer ID certificate and Sparkle key in the login keychain.
+
+The version comes from the tag and the build number is one above the published
+feed, so no version-bump commit is needed. Release versions must increase. Tags
+must have the form `vMAJOR.MINOR.PATCH` without leading zeros or prerelease
+suffixes. Never move or reuse a published version tag.
+
+## Building a release in the cloud
+
+GitHub Actions can do the same work when the Mac is not available. Publishing a
+release on GitHub no longer starts it. Create and publish the release on GitHub,
+then run **Actions → Build and release Nami → Run workflow** with its tag. It
+runs the tests, builds the Apple Silicon app from scratch, signs, notarizes, and
+publishes, which takes about 13 minutes.
 
 ## One-time GitHub setup
 
 Workflow: `.github/workflows/macos.yml` in `OlegGulevskyy/nami`.
 It runs on GitHub's Apple Silicon `xcode-27` runner, using Xcode 27.0.
 Pull requests run tests and an ad-hoc build without importing signing secrets.
-Stable release publication runs the signing and upload steps.
+Manual release runs perform the signing and upload steps.
 
 Configure these repository Actions secrets:
 
@@ -64,7 +81,7 @@ updates to GitHub's latest-release URL, which can point at an unfinished release
 GitHub's raw-content cache can delay availability briefly after promotion.
 
 Release jobs are serialized. Downgrades and reused build numbers are rejected.
-A completed release rerun is a no-op. A failed release can be retried with
+A completed release rerun is a no-op. A failed cloud release can be retried with
 **Actions → Build and release Nami → Run workflow**, entering its existing tag.
 A retry can replace incomplete assets only before that version is advertised
 in the stable feed. Once advertised, its ZIP is never replaced by this workflow.

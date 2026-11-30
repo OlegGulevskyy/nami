@@ -5,7 +5,7 @@ MACOS := apps/macos
 SERVER := apps/server
 
 .DEFAULT_GOAL := help
-.PHONY: help app app-build app-test app-distribute server server-lan server-fake server-test test
+.PHONY: help app app-build app-test app-distribute release server server-lan server-fake server-test test
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
@@ -23,6 +23,9 @@ app-test: ## Run the macOS checks CI runs
 
 app-distribute: ## Notarize a shareable ZIP (needs the nami-notary profile)
 	cd $(MACOS) && ./Scripts/distribute.sh $(ARGS)
+
+release: ## Release the committed, pushed master from this Mac (VERSION=1.2.0 NOTES="..." TEST=1 optional)
+	cd $(MACOS) && ./Scripts/release.sh
 
 server: ## Serve the models on this Mac only
 	cd $(SERVER) && uv run --extra mlx nami-server $(ARGS)

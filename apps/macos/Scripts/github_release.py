@@ -69,6 +69,33 @@ def require_newer(version, build, current):
         raise ValueError("This release would reuse or downgrade the published version/build. Publish a newer tag.")
 
 
+def next_release(requested, tags, current):
+    """Tag and build for a release from this Mac: the requested version, else the next patch."""
+    if requested:
+        version = release_version(requested if requested.startswith("v") else f"v{requested}")
+    else:
+        known = [current["version"]] if current else []
+        for tag in tags:
+            try:
+                known.append(release_version(tag))
+            except ValueError:
+                pass
+        major, minor, patch = version_tuple(max(known, key=version_tuple, default="0.0.0"))
+        version = f"{major}.{minor}.{patch + 1}"
+    if f"v{version}" in tags:
+        raise ValueError(f"v{version} already exists. Choose a newer version.")
+    build = current["build"] + 1 if current else 2
+    require_newer(version, build, current)
+    return f"v{version}", build
+
+
+def plan(requested=None):
+    tags = subprocess.run(["git", "tag", "--list", "v*"], text=True, capture_output=True, check=True).stdout.split()
+    current, _ = current_feed()
+    tag, build = next_release(requested, tags, current)
+    print(f"{tag} {build}")
+
+
 def metadata(tag):
     version = release_version(tag)
     release = api(f"releases/tags/{tag}")
@@ -139,9 +166,13 @@ def publish(tag):
 
 if __name__ == "__main__":
     try:
-        if os.environ.get("GITHUB_REPOSITORY") != REPO:
+        # On Actions, refuse forks. From a Mac, the gh login decides what may be published.
+        if os.environ.get("GITHUB_ACTIONS") and os.environ.get("GITHUB_REPOSITORY") != REPO:
             raise ValueError("Release automation is restricted to the Nami repository.")
-        tag = os.environ["NAMI_RELEASE_TAG"]
-        {"metadata": metadata, "publish": publish}[sys.argv[1]](tag)
+        if sys.argv[1] == "plan":
+            plan(sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None)
+        else:
+            tag = os.environ["NAMI_RELEASE_TAG"]
+            {"metadata": metadata, "publish": publish}[sys.argv[1]](tag)
     except (ValueError, RuntimeError, KeyError, OSError, ET.ParseError) as error:
         raise SystemExit(str(error))

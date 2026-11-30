@@ -69,6 +69,18 @@ class ReleaseTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_local_releases_default_to_the_next_patch_and_never_reuse_a_tag(self):
+        current = release.feed_info(feed("1.1.3", 23))
+        self.assertEqual(release.next_release(None, ["v1.1.2", "v1.1.3", "old"], current), ("v1.1.4", 24))
+        # A tag whose release never reached the feed still counts as used.
+        self.assertEqual(release.next_release(None, ["v1.1.3", "v1.1.4"], current), ("v1.1.5", 24))
+        self.assertEqual(release.next_release("1.2.0", ["v1.1.3"], current), ("v1.2.0", 24))
+        self.assertEqual(release.next_release("v2.0.0", [], None), ("v2.0.0", 2))
+        self.assertEqual(release.next_release(None, [], None), ("v0.0.1", 2))
+        for requested, tags in [("1.1.3", ["v1.1.3"]), ("1.1.4", ["v1.1.4"]), ("1.0.9", []), ("1.2", [])]:
+            with self.subTest(requested=requested), self.assertRaises(ValueError):
+                release.next_release(requested, tags, current)
+
     def test_feed_updates_use_compare_and_swap(self):
         with patch.object(release, "api") as api:
             release.promote_feed(feed(), "old-blob-sha")
