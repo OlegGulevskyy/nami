@@ -11,14 +11,23 @@ public final class ModifierRecordingShortcut {
             refresh()
         }
     }
+    /// Right ⌘ twice starts a command; once stops it. Shares the event tap with ⌥⌘ taps.
+    public var commandTapEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(commandTapEnabled, forKey: "commandTapShortcutEnabled")
+            refresh()
+        }
+    }
     public private(set) var isListening = false
     public private(set) var message = "Allow Input Monitoring to use ⌥⌘ taps in any app."
     @ObservationIgnored private weak var session: StudioSession?
     @ObservationIgnored private var resources: TapResources?
     @ObservationIgnored private var gesture = ModifierTapGesture()
+    @ObservationIgnored private var commandGesture = ModifierTapGesture.command
 
     public init() {
         enabled = UserDefaults.standard.object(forKey: "modifierRecordingShortcutEnabled") as? Bool ?? true
+        commandTapEnabled = UserDefaults.standard.object(forKey: "commandTapShortcutEnabled") as? Bool ?? true
     }
 
     func install(for session: StudioSession) {
@@ -28,9 +37,10 @@ public final class ModifierRecordingShortcut {
 
     public func refresh() {
         gesture.reset()
+        commandGesture.reset()
         guard session != nil else { return }
         RecordingShortcuts.setStandardShortcutsEnabled(!enabled)
-        guard enabled else {
+        guard enabled || commandTapEnabled else {
             resources = nil
             isListening = false
             return
@@ -82,21 +92,32 @@ public final class ModifierRecordingShortcut {
     private func receive(type: CGEventType, event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             gesture.reset()
+            commandGesture.reset()
             if let resources { CGEvent.tapEnable(tap: resources.tap, enable: true) }
             return
         }
-        guard enabled, let session else { gesture.reset(); return }
-        handle(type: type, flags: event.flags, time: Double(event.timestamp) / 1_000_000_000, session: session)
+        guard enabled || commandTapEnabled, let session else { gesture.reset(); commandGesture.reset(); return }
+        handle(type: type, flags: event.flags, time: Double(event.timestamp) / 1_000_000_000, session: session,
+               dictation: enabled, command: commandTapEnabled)
     }
 
     // Event interpretation is separate from OS permissions so the actual routing
     // into recording, transcription and copying can be tested without a microphone.
-    func handle(type: CGEventType, flags: CGEventFlags, time: Double, session: StudioSession) {
-        switch gesture.handle(type: type, flags: flags, time: time,
-                              phase: session.phase) {
-        case .start: session.startRecording()
-        case .stop: session.stopRecording()
-        case nil: break
+    func handle(type: CGEventType, flags: CGEventFlags, time: Double, session: StudioSession,
+                dictation: Bool = true, command: Bool = true) {
+        if dictation {
+            switch gesture.handle(type: type, flags: flags, time: time, phase: session.phase) {
+            case .start: session.startRecording()
+            case .stop: session.stopRecording()
+            case nil: break
+            }
+        }
+        if command {
+            switch commandGesture.handle(type: type, flags: flags, time: time, phase: session.phase) {
+            case .start: session.startRecording(mode: .command)
+            case .stop: session.stopRecording()
+            case nil: break
+            }
         }
     }
 }

@@ -17,6 +17,11 @@ public enum StudioPhase: String, Sendable {
     public var cancellableFromIndicator: Bool { self == .recording || self == .choosingMicrophone }
 }
 
+/// Dictation pastes what was said; a command is carried out by the command center.
+public enum RecordingMode: Sendable {
+    case dictation, command
+}
+
 public enum RecordingOutcome: String, Codable, Sendable {
     case completed, interrupted, cancelled, failed
 }
@@ -44,13 +49,15 @@ public struct RecordingRun: Identifiable, Codable, Sendable {
     public var snippetName: String?
     /// Set when the recording ran this action instead of being pasted.
     public var actionName: String?
+    /// Set when the recording was a command; says what the command center did.
+    public var commandSummary: String?
     /// Wait from the end of the recording until speech recognition returned text, before cleanup.
     public var transcriptionSeconds: Double?
 
     private enum CodingKeys: String, CodingKey {
         case id, date, transcript, audioSeconds, latency, averageDB, peakDB
         case input, savedURL, engine, model, prompt, outcome
-        case rawTranscript, cleanupResult, snippetName, actionName, transcriptionSeconds
+        case rawTranscript, cleanupResult, snippetName, actionName, commandSummary, transcriptionSeconds
     }
 
     public var displayText: String {
@@ -93,6 +100,8 @@ public final class StudioSession {
     }
     public let project: URL
     public private(set) var phase: StudioPhase = .idle
+    public private(set) var recordingMode: RecordingMode = .dictation
+    public let commandCenter: CommandCenter
     public private(set) var isCleaningUp = false
     public private(set) var isPasting = false
     public private(set) var retranscribingRunID: UUID?
@@ -207,6 +216,8 @@ public final class StudioSession {
                 inputVolumeControl: InputVolumeControl = .unavailable,
                 // Unavailable by default: the live runner opens apps and runs commands.
                 actionRunner: @escaping ActionStepRunner = { _ in throw StudioError.message("Actions are unavailable.") },
+                // Unavailable by default: the live services start agents and load a 4B model.
+                commandServices: CommandServices = .unavailable,
                 clipboardWriter: @escaping @MainActor (String) -> Bool) {
         self.project = project
         self.historyStore = RecordingHistoryStore(directory: historyDirectory ?? RecordingHistoryStore.defaultDirectory)
@@ -223,6 +234,10 @@ public final class StudioSession {
                                            serverConnection: serverConnection),
             apiKeyStore: CommandLine.arguments.contains("--snapshot") ? nil
                 : .keychain(account: debuggingDirectory.standardizedFileURL.path))
+        let cleanupService = debugging.cleanupLab.service
+        self.commandCenter = CommandCenter(services: commandServices, localModel: { [weak cleanupService] in
+            cleanupService?.chatModel(.qwen4)
+        }, runStep: actionRunner)
         self.permissions = permissions ?? StudioPermissions()
         self.pastePreparer = pastePreparer
         self.destinationPinner = destinationPinner
@@ -439,13 +454,24 @@ public final class StudioSession {
         catch { errorMessage = error.localizedDescription }
     }
 
-    public func startRecording() {
+    public func startRecording(mode: RecordingMode = .dictation) {
         let requestedAt = ContinuousClock.now
         guard !modelMaintenance, !phase.busy, !debugging.isBusy, !debugging.cleanupLab.isBusy, permissionsReady() else { return }
         debugging.stopPlayback()
-        let id = begin(), date = Date()
+        let id = begin(mode: mode), date = Date()
         status = "Starting microphone…"
-        let options = settings
+        var configured = settings
+        if mode == .command {
+            // A command is carried out, never pasted, cleaned up, or quoted.
+            configured.pasteWhenFinished = false
+            configured.cleanupEnabled = false
+            configured.quoteHighlights = false
+            refreshActionsIfChanged()
+            commandCenter.prepare(actions: actions.actions)
+        } else {
+            commandCenter.dismissCard()
+        }
+        let options = configured
         let paste = options.pasteWhenFinished ? pastePreparer() : nil
         let prompt = selectedPrompt?.reference ?? ""
         operation = Task { [weak self] in
@@ -576,10 +602,15 @@ public final class StudioSession {
                 let text = try await engine.finish(sessionID: id)
                 try self.check(id)
                 rawText = text
-                try await self.complete(id: id, date: date, text: text, samples: samples, statistics: stats,
-                              latency: Self.seconds(since: stop), input: self.inputName,
-                              options: options, prompt: prompt, paste: paste, allowsPin: true, runsActions: true,
-                              speculative: speculative, highlights: highlights)
+                if mode == .command {
+                    await self.completeCommand(id: id, date: date, text: text, samples: samples, statistics: stats,
+                                               latency: Self.seconds(since: stop), input: self.inputName, options: options, prompt: prompt)
+                } else {
+                    try await self.complete(id: id, date: date, text: text, samples: samples, statistics: stats,
+                                  latency: Self.seconds(since: stop), input: self.inputName,
+                                  options: options, prompt: prompt, paste: paste, allowsPin: true, runsActions: true,
+                                  speculative: speculative, highlights: highlights)
+                }
                 await speculative?.cancel()
             } catch {
                 await speculative?.cancel()
@@ -606,7 +637,7 @@ public final class StudioSession {
         endMicrophoneChoice()
         phase = .idle
         settings.microphoneUID = uid
-        startRecording()
+        startRecording(mode: recordingMode)
     }
 
     /// Only failures that another microphone could fix ask for one.
@@ -754,6 +785,16 @@ public final class StudioSession {
         }
     }
 
+    /// The command shortcut: say what to do, press again, and the command center does it.
+    public func toggleCommandRecording() {
+        switch phase {
+        case .idle, .failed: startRecording(mode: .command)
+        case .recording: stopRecording()
+        case .choosingMicrophone: cancel()
+        case .preparing, .processing, .cancelling: break
+        }
+    }
+
     /// Pins the focused field for the next transcript, or clears an existing pin.
     /// Works before or during a recording; the paste target captured at start is skipped.
     public func togglePinnedDestination() {
@@ -867,7 +908,8 @@ public final class StudioSession {
     public func stopPlayback() { playbackTask?.cancel(); player?.stop(); player = nil; playing = false }
     public func dismissError() { errorMessage = nil; if phase == .failed { phase = .idle } }
 
-    private func begin(id: UUID? = nil) -> UUID {
+    private func begin(id: UUID? = nil, mode: RecordingMode = .dictation) -> UUID {
+        recordingMode = mode
         stopPlayback()
         errorMessage = nil; phase = .preparing; isCleaningUp = false; isPasting = false; status = "Preparing the local model…"
         elapsed = 0; capturedSeconds = 0; level = 0; averageDB = -.infinity; awaitingMicrophone = false
@@ -930,14 +972,14 @@ public final class StudioSession {
     private func archive(id: UUID, date: Date, text: String, samples: [Float], statistics: AudioStatistics,
                          latency: Double = 0, input: String, options: StudioSettings, prompt: String,
                          outcome: RecordingOutcome, rawText: String? = nil, cleanupResult: CleanupResult? = nil,
-                         snippetName: String? = nil, actionName: String? = nil,
+                         snippetName: String? = nil, actionName: String? = nil, commandSummary: String? = nil,
                          transcriptionSeconds: Double? = nil) -> RecordingRun {
         let run = RecordingRun(id: id, date: date, transcript: text, audioSeconds: statistics.duration,
             latency: latency, averageDB: statistics.rmsDBFS, peakDB: statistics.peakDBFS,
             input: input, savedURL: nil, engine: options.engine,
             model: modelLabel(options), prompt: prompt,
             samples: samples, outcome: outcome, rawTranscript: rawText, cleanupResult: cleanupResult, snippetName: snippetName,
-            actionName: actionName, transcriptionSeconds: transcriptionSeconds)
+            actionName: actionName, commandSummary: commandSummary, transcriptionSeconds: transcriptionSeconds)
         do { return try historyStore.save(run) }
         catch {
             errorMessage = "Could not save this recording to history. Keep Nami open to retain its audio and text. \(error.localizedDescription)"
@@ -976,6 +1018,21 @@ public final class StudioSession {
         } else {
             status = "Ran action “\(title)”."
         }
+        phase = .idle
+    }
+
+    /// A command replaces pasting. History keeps what was said and what the command center did.
+    private func completeCommand(id: UUID, date: Date, text: String, samples: [Float], statistics: AudioStatistics,
+                                 latency: Double, input: String, options: StudioSettings, prompt: String) async {
+        let started = ContinuousClock.now
+        status = "Working on your command…"
+        let summary = await commandCenter.run(text, actions: actions.actions)
+        let run = archive(id: id, date: date, text: text, samples: samples, statistics: statistics,
+                          latency: latency + Self.seconds(since: started), input: input, options: options, prompt: prompt,
+                          outcome: .completed, commandSummary: summary, transcriptionSeconds: latency)
+        runs.insert(run, at: 0)
+        selectedRunID = id
+        status = summary
         phase = .idle
     }
 

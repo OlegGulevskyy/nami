@@ -9,7 +9,9 @@ import NamiStudio
             return
         }
         do {
-            let report = try await DebugBenchmarkCLI.run(arguments)
+            let report = arguments.first == "command"
+                ? Data(try await CommandLabCLI.run(Array(arguments.dropFirst())).utf8)
+                : try await DebugBenchmarkCLI.run(arguments)
             FileHandle.standardOutput.write(report)
             FileHandle.standardOutput.write(Data("\n".utf8))
         } catch {

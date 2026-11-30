@@ -1918,3 +1918,35 @@ private func projectDirectory() throws -> URL {
     #expect(!HighlightReader.isGoogleEditor("Google Docs"))
     #expect(!HighlightReader.isGoogleEditor("Slack | general"))
 }
+
+@Test @MainActor func aCommandRecordingIsCarriedOutNeverPasted() async throws {
+    let project = try projectDirectory(); defer { try? FileManager.default.removeItem(at: project) }
+    let engine = TestEngine(), capture = TestCapture(), t3 = FakeT3Code(), processor = TestCleanupProcessor()
+    engine.transcript = "New task for nami: fix the crash when the mic disconnects."
+    let model = FakeChatModel([#"{"intent": "start_task", "project": "nami", "send": true}"#])
+    var copies: [String] = []
+    let session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"), permissions: allowedPermissions(),
+        pastePreparer: { { _, _ in Issue.record("A command must not paste"); return .sent } }, engineBuilder: { _ in engine },
+        cleanupProcessors: [.qwen: processor], captureBuilder: { _ in capture },
+        commandServices: CommandServices(t3: t3, model: model, openURL: { _ in }), clipboardWriter: { copies.append($0); return true })
+    session.settings.cleanupEngine = .qwen
+    session.settings.cleanupEnabled = true
+    session.toggleCommandRecording()
+    try await waitUntil { session.phase == .recording }
+    #expect(session.recordingMode == .command)
+    capture.emit(seconds: 0.2)
+    try await waitUntil { session.capturedSeconds >= 0.2 }
+    session.toggleCommandRecording()
+    try await waitUntil { !session.phase.busy }
+    #expect(await t3.launched.map(\.message) == [engine.transcript])
+    #expect(copies.isEmpty && processor.requests.isEmpty)
+    #expect(session.status == "Started a task in nami")
+    let run = try #require(try RecordingHistoryStore(directory: session.historyDirectory).load().runs.first)
+    #expect(run.transcript == engine.transcript && run.commandSummary == "Started a task in nami" && run.cleanupResult == nil)
+    // The next dictation is ordinary again.
+    session.startRecording()
+    try await waitUntil { session.phase == .recording }
+    #expect(session.recordingMode == .dictation && session.commandCenter.card == nil)
+    session.cancel()
+    try await waitUntil { !session.phase.busy }
+}

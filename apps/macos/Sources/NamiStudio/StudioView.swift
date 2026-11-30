@@ -566,7 +566,12 @@ private struct RecordingHistoryRow: View {
             .frame(minHeight: 24)
             RecordingHistoryText(run: run, transcriptFont: session.settings.transcriptFont.font)
                 .padding(.bottom, needsAttention ? 2 : 16)
-            if let name = run.actionName {
+            if let summary = run.commandSummary {
+                HStack(spacing: 12) {
+                    Label("Command · \(summary)", systemImage: "command")
+                        .help("This recording was a command, carried out instead of being pasted.")
+                }.font(.system(size: 12)).foregroundStyle(StudioStyle.quiet)
+            } else if let name = run.actionName {
                 HStack(spacing: 12) {
                     Label("Action · \(name)", systemImage: StudioView.Page.actions.symbol)
                         .help("This recording ran the action instead of being pasted.")

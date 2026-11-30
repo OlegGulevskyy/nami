@@ -43,6 +43,7 @@ struct NamiApp: App {
                                     captureBuilder: StudioSession.systemCapture,
                                     inputVolumeControl: snapshot ? InputVolumeControl(read: { _ in 0.6 }, write: { _, _ in }) : .system,
                                     actionRunner: { step in if !snapshot { try await StudioSession.systemActionRunner(step) } },
+                                    commandServices: snapshot ? .unavailable : .system(),
                                     clipboardWriter: { snapshot || StudioSession.systemClipboardWriter($0) })
         _session = State(initialValue: session)
         session.updates = AppUpdates(disabled: args.contains("--snapshot"), isBusy: { [weak session] in
@@ -111,6 +112,25 @@ struct NamiApp: App {
                 try renderView(AnyView(RecordingIndicatorView(phase: phase, levels: levels, elapsed: 12)),
                                size: RecordingIndicatorView.windowSize,
                                to: output.appendingPathComponent("indicator-\(phase.rawValue).png"))
+            }
+            let levels = (0..<20).map { 0.15 + abs(sin(Double($0) * 0.65)) * 0.75 }
+            try renderView(AnyView(RecordingIndicatorView(phase: .recording, levels: levels, elapsed: 12, finishHovered: true)),
+                           size: RecordingIndicatorView.windowSize, to: output.appendingPathComponent("indicator-recording-hover.png"))
+            try renderView(AnyView(RecordingIndicatorView(phase: .recording, levels: levels, elapsed: 4, command: true)),
+                           size: RecordingIndicatorView.windowSize, to: output.appendingPathComponent("indicator-command.png"))
+            try renderView(AnyView(RecordingIndicatorView(phase: .processing, activity: "Reading “Fix Upside-Down Text”…")),
+                           size: RecordingIndicatorView.windowSize, to: output.appendingPathComponent("indicator-command-working.png"))
+            let cards = [
+                ("started", CommandCard(tone: .done, title: "Started in nami", detail: "Fix Microphone Disconnect Crash",
+                                        buttons: [.open(threadID: "t"), .stop(threadID: "t")])),
+                ("progress", CommandCard(tone: .info, title: "Finished · Fix Upside-Down Text on First Render",
+                                         detail: "The fix is committed and pushed to master. It stops building history pages while the window is closed, and the view tests pass. Nothing is needed from you.",
+                                         buttons: [.open(threadID: "t")])),
+                ("problem", CommandCard(tone: .problem, title: "That didn't work.", detail: "T3 Code isn't running. Open it and try again.")),
+            ]
+            for (name, card) in cards {
+                try renderView(AnyView(RecordingIndicatorView(phase: .idle, card: card)), size: RecordingIndicatorView.size(card: card),
+                               to: output.appendingPathComponent("indicator-card-\(name).png"))
             }
             let microphones = [AudioInputDevice(id: "built-in", name: "MacBook Pro Microphone"),
                                AudioInputDevice(id: "usb", name: "USB Audio Interface")]

@@ -21,6 +21,7 @@ public struct StudioSettingsView: View {
     @State private var skillConfirmation: SkillConfirmation?
     @State private var skillsError: String?
     @State private var showingShortcutHelp = false
+    @State private var storage: StorageUsage?
 
     public init(session: StudioSession, page: Page = .general) {
         self.session = session
@@ -129,6 +130,7 @@ public struct StudioSettingsView: View {
                 }
             }
         }.disabled(session.phase.busy)
+        section("Storage") { storageRows }
         section("Appearance") {
             row("Theme") {
                 Menu {
@@ -225,6 +227,34 @@ public struct StudioSettingsView: View {
         }
     }
 
+    @ViewBuilder private var storageRows: some View {
+        if let storage {
+            ForEach(storage.items) { item in
+                row(item.title, subtitle: item.detail) {
+                    HStack(spacing: 14) {
+                        Text(ModelFiles.sizeLabel(item.bytes)).font(.system(size: 13).monospacedDigit())
+                            .foregroundStyle(StudioStyle.quiet)
+                        Button { NSWorkspace.shared.activateFileViewerSelecting(item.folders) } label: { Image(systemName: "folder") }
+                            .buttonStyle(.plain).foregroundStyle(StudioStyle.quiet)
+                            .disabled(!item.folders.contains { FileManager.default.fileExists(atPath: $0.path) })
+                            .help("Show in Finder").accessibilityLabel("Show \(item.title) in Finder")
+                    }
+                }
+            }
+            StudioStyle.divider
+            row("Total") {
+                Text(ModelFiles.sizeLabel(storage.total)).font(.system(size: 13, weight: .semibold).monospacedDigit())
+            }
+        } else {
+            row("Measuring…") { ProgressView().controlSize(.small) }
+        }
+    }
+
+    private func refreshStorage() {
+        let history = session.historyDirectory
+        Task { storage = await Task.detached(priority: .utility) { StorageUsage.measure(history: history) }.value }
+    }
+
     private func skillRow(_ skill: AgentSkill) -> some View {
         let status = skillStatuses[skill.name] ?? .notInstalled
         return row(skill.title, subtitle: skillDetail(status, bundled: skill.version)) {
@@ -305,6 +335,8 @@ public struct StudioSettingsView: View {
                     Text("Shortcuts").font(.system(size: 13, weight: .semibold))
                     Text("Press and release Option–Command twice within half a second to record, then once to finish. Turn taps off to assign your own recording shortcuts.")
                     Text("To pin a destination, focus a text field and use Pin / unpin input. Your next transcript goes there. Press again to unpin.")
+                    Text("Tap the right Command key twice, say what to do, then tap it once. A local model picks what to do: start, open, or message a T3 Code task, or run one of your actions. Your own words go to the agent.")
+                    Text("“New task in nami: … I’ll add screenshots” opens a draft instead of sending it.").foregroundStyle(StudioStyle.accent)
                     Text("Click a shortcut to change its keys. Search, recording, and import shortcuts apply in History.")
                 }
                 .font(.system(size: 12)).frame(width: 320, alignment: .leading).padding(16)
@@ -336,6 +368,27 @@ public struct StudioSettingsView: View {
             }.disabled(session.modifierShortcut.enabled)
 
         }.disabled(session.phase.busy)
+        section("Command center") {
+            row("Right Command taps") {
+                Toggle("Use right Command taps", isOn: $modifierShortcut.commandTapEnabled)
+                    .labelsHidden().toggleStyle(StudioToggleStyle())
+            }
+            if session.modifierShortcut.commandTapEnabled {
+                row("Start command") { StudioKeycap(text: "Right ⌘ twice") }
+                row("Run command") { StudioKeycap(text: "Right ⌘ once") }
+                if !session.modifierShortcut.isListening && !session.modifierShortcut.enabled {
+                    Button("Allow Input Monitoring…", action: session.modifierShortcut.requestPermission)
+                        .buttonStyle(.plain).preferenceControl().padding(.vertical, 8)
+                }
+            }
+            shortcutRow("Start / stop command", name: .commandCenter)
+            row("T3 Code") { t3CodeControl }
+            row("Language model") { commandModelControl }
+            if let problem = session.commandCenter.t3Problem {
+                Label(problem, systemImage: "exclamationmark.circle")
+                    .font(.system(size: 12)).foregroundStyle(.red).padding(.vertical, 8)
+            }
+        }
         section("In Nami") {
             ForEach(StudioView.Page.allCases.filter { $0.shortcutKey != nil }, id: \.self) { destination in
                 row("Show \(destination.rawValue)") { StudioKeycap(text: destination.shortcutLabel ?? "") }
@@ -348,6 +401,38 @@ public struct StudioSettingsView: View {
                 StudioKeycap(text: "Esc")
             }
         }
+    }
+
+    @ViewBuilder private var t3CodeControl: some View {
+        let center = session.commandCenter
+        HStack(spacing: 10) {
+            if center.connecting {
+                ProgressView().controlSize(.small)
+            } else if center.t3Connected == true {
+                Label("Connected", systemImage: "checkmark.circle").foregroundStyle(StudioStyle.quiet)
+                Button("Disconnect", action: center.disconnectT3Code).buttonStyle(.plain).preferenceControl()
+            } else {
+                Button("Connect", action: center.connectT3Code).buttonStyle(.plain).preferenceControl()
+            }
+        }
+        .font(.system(size: 13))
+    }
+
+    @ViewBuilder private var commandModelControl: some View {
+        let cleanup = session.cleanupService
+        HStack(spacing: 10) {
+            if cleanup.downloadingEngine == .qwen4 {
+                ProgressView().controlSize(.small)
+                Text("Downloading…").foregroundStyle(StudioStyle.quiet)
+            } else if cleanup.isInstalled(.qwen4) {
+                Label("Qwen 3 4B ready", systemImage: "checkmark.circle").foregroundStyle(StudioStyle.quiet)
+            } else {
+                Button("Download Qwen 3 4B") { cleanup.downloadQwen(.qwen4) }
+                    .buttonStyle(.plain).preferenceControl().disabled(cleanup.managingModels)
+                    .help("About 2.3 GB")
+            }
+        }
+        .font(.system(size: 13))
     }
 
     private func shortcutRow(_ title: String, name: KeyboardShortcuts.Name) -> some View {
@@ -506,7 +591,11 @@ public struct StudioSettingsView: View {
             session.refreshInput()
             Task { loginStatus = await Task.detached { SMAppService.mainApp.status }.value }
             refreshSkills()
-        case .shortcuts: session.modifierShortcut.refresh()
+            refreshStorage()
+        case .shortcuts:
+            session.modifierShortcut.refresh()
+            session.commandCenter.refreshConnection()
+            session.cleanupService.refreshAvailability()
         case .model: break
         }
     }

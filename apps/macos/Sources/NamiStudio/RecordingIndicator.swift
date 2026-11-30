@@ -17,9 +17,11 @@ import SwiftUI
 
     private func observeState() {
         let (visible, interactive, size) = withObservationTracking {
-            (session.phase.busy || session.pinnedDestination != nil || session.pinNotice != nil,
-             session.phase.cancellableFromIndicator,
-             RecordingIndicatorView.size(phase: session.phase, microphoneChoices: session.microphoneChoiceCount))
+            let card = session.phase.busy ? nil : session.commandCenter.card
+            return (session.phase.busy || session.pinnedDestination != nil || session.pinNotice != nil || card != nil,
+                    session.phase.cancellableFromIndicator || card != nil,
+                    card.map(RecordingIndicatorView.size(card:))
+                        ?? RecordingIndicatorView.size(phase: session.phase, microphoneChoices: session.microphoneChoiceCount))
         } onChange: { [weak self] in
             // Observation fires before the write. Read the committed state on
             // the next main-actor turn, then subscribe for the next transition.
@@ -108,13 +110,18 @@ private struct SessionRecordingIndicator: View {
                                selectedMicrophone: session.settings.microphoneUID,
                                offersSystemDefault: session.offersSystemDefaultMicrophone,
                                microphoneIssue: session.microphoneIssue,
-                               onChooseMicrophone: { session.chooseMicrophone($0) }, onCancel: { session.cancel() })
+                               command: session.recordingMode == .command, activity: session.commandCenter.activity,
+                               card: session.phase.busy ? nil : session.commandCenter.card,
+                               onChooseMicrophone: { session.chooseMicrophone($0) },
+                               onFinish: { session.stopRecording() }, onCancel: { session.cancel() },
+                               onCardButton: { session.commandCenter.press($0) }, onDismissCard: { session.commandCenter.dismissCard() })
     }
 }
 
 /// Also used by the developer snapshot command without opening the microphone.
 public struct RecordingIndicatorView: View {
-    public static let windowSize = NSSize(width: 316, height: 72)
+    public static let windowSize = NSSize(width: 352, height: 72)
+    static let capsuleWidth: CGFloat = 336
     static let microphoneRowHeight: CGFloat = 26
     let phase: StudioPhase
     let levels: [Double]
@@ -128,14 +135,28 @@ public struct RecordingIndicatorView: View {
     let selectedMicrophone: String?
     let offersSystemDefault: Bool
     let microphoneIssue: String?
+    /// Recording a command for the command center rather than dictation.
+    let command: Bool
+    /// What the command center is doing, shown while it works.
+    let activity: String?
+    let card: CommandCard?
     let onChooseMicrophone: (String?) -> Void
+    /// Stops the recording and transcribes it, like pressing the shortcut again.
+    let onFinish: () -> Void
     let onCancel: () -> Void
+    let onCardButton: (CommandCard.Button) -> Void
+    let onDismissCard: () -> Void
+    /// Snapshot only: draws the finish button as if the pointer were over it.
+    let finishHovered: Bool
 
     public init(phase: StudioPhase, levels: [Double] = [], elapsed: Double = 0, cleaning: Bool = false,
                 pasting: Bool = false, destination: String? = nil, notice: String? = nil, waitingForMicrophone: Bool = false,
                 microphones: [AudioInputDevice] = [], selectedMicrophone: String? = nil, offersSystemDefault: Bool = false,
-                microphoneIssue: String? = nil, onChooseMicrophone: @escaping (String?) -> Void = { _ in },
-                onCancel: @escaping () -> Void = {}) {
+                microphoneIssue: String? = nil, command: Bool = false, activity: String? = nil, card: CommandCard? = nil,
+                onChooseMicrophone: @escaping (String?) -> Void = { _ in }, onFinish: @escaping () -> Void = {},
+                onCancel: @escaping () -> Void = {},
+                onCardButton: @escaping (CommandCard.Button) -> Void = { _ in }, onDismissCard: @escaping () -> Void = {},
+                finishHovered: Bool = false) {
         self.phase = phase
         self.levels = levels
         self.elapsed = elapsed
@@ -148,8 +169,15 @@ public struct RecordingIndicatorView: View {
         self.selectedMicrophone = selectedMicrophone
         self.offersSystemDefault = offersSystemDefault
         self.microphoneIssue = microphoneIssue
+        self.command = command
+        self.activity = activity
+        self.card = card
         self.onChooseMicrophone = onChooseMicrophone
+        self.onFinish = onFinish
         self.onCancel = onCancel
+        self.onCardButton = onCardButton
+        self.onDismissCard = onDismissCard
+        self.finishHovered = finishHovered
     }
 
     /// The microphone list grows with the choices, scrolling beyond five.
@@ -159,8 +187,30 @@ public struct RecordingIndicatorView: View {
         return NSSize(width: 316, height: 80 + rows * (microphoneRowHeight + 4))
     }
 
+    static let cardTitleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    static let cardDetailFont = NSFont.systemFont(ofSize: 12)
+
+    /// Measures the card's text so nothing is cut off: up to three lines of title and six of detail.
+    public static func size(card: CommandCard) -> NSSize {
+        // Inside the 8 pt margins and 14 pt padding: the title sits between the icon and the close
+        // button; the detail is indented past the icon.
+        let title = textHeight(card.title, font: cardTitleFont, width: 302, maxLines: 3)
+        let detail = textHeight(card.detail, font: cardDetailFont, width: 331, maxLines: 6)
+        let height = 16 + 28 + max(20, title) + (detail > 0 ? 6 + detail : 0) + (card.buttons.isEmpty ? 0 : 36)
+        return NSSize(width: 400, height: ceil(height))
+    }
+
+    static func textHeight(_ text: String, font: NSFont, width: CGFloat, maxLines: Int) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        let line = ceil(font.ascender - font.descender + font.leading) + 1
+        let measured = (text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
+        let lines = min(maxLines, max(1, Int((measured / (line - 1)).rounded(.up))))
+        return line * CGFloat(lines)
+    }
+
     public var body: some View {
-        if phase == .choosingMicrophone { microphonePicker } else { capsule }
+        if let card { commandCard(card) } else if phase == .choosingMicrophone { microphonePicker } else { capsule }
     }
 
     private var capsule: some View {
@@ -169,14 +219,22 @@ public struct RecordingIndicatorView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(notice.map { "Nami: \($0)" }
                     ?? (phase == .recording && !waitingForMicrophone
-                        ? "Nami is recording" + (destination.map { " for \($0)" } ?? "") : "Nami: \(status)"))
-            if notice == nil && phase == .recording {
-                closeButton(label: "Cancel recording")
+                        ? (command ? "Nami is listening for a command" : "Nami is recording" + (destination.map { " for \($0)" } ?? ""))
+                        : "Nami: \(status)"))
+            if recordingControls {
+                // Finish in green, discard in grey at the far edge: the colour and icon
+                // say which one keeps the take.
+                HStack(spacing: 10) {
+                    FinishButton(label: command ? "Run command" : "Finish and transcribe",
+                                 hovering: finishHovered, action: onFinish)
+                    discardButton
+                }
             }
         }
         .foregroundStyle(StudioStyle.Indicator.foreground)
-        .padding(.horizontal, 18)
-        .frame(width: 300, height: 52)
+        .padding(.leading, 18)
+        .padding(.trailing, recordingControls ? 12 : 18)
+        .frame(width: Self.capsuleWidth, height: 52)
         .background(StudioStyle.Indicator.background, in: Capsule())
         .overlay(Capsule().strokeBorder(StudioStyle.Indicator.accent.opacity(0.25)))
         .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
@@ -199,7 +257,7 @@ public struct RecordingIndicatorView: View {
                 Label(destination, systemImage: "pin.fill").font(.system(size: 13, weight: .medium))
                     .lineLimit(1).truncationMode(.tail).layoutPriority(1)
             } else {
-                Text("Listening").font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(command ? "Command" : "Listening").font(.system(size: 13, weight: .medium)).lineLimit(1)
             }
             StudioWaveform(levels: levels, color: StudioStyle.Indicator.accent)
                 .frame(width: 66, height: 26).accessibilityHidden(true)
@@ -209,7 +267,7 @@ public struct RecordingIndicatorView: View {
                 .foregroundStyle(StudioStyle.Indicator.accent).fixedSize()
         } else {
             ProgressView().controlSize(.small).colorScheme(.dark)
-            Text(status).font(.system(size: 13, weight: .medium))
+            Text(status).font(.system(size: 13, weight: .medium)).lineLimit(1)
             Spacer(minLength: 0)
             Image(systemName: "waveform").foregroundStyle(StudioStyle.Indicator.accent)
         }
@@ -278,6 +336,23 @@ public struct RecordingIndicatorView: View {
         .accessibilityLabel("Record with \(name)")
     }
 
+    private var recordingControls: Bool { notice == nil && phase == .recording }
+
+    static let recordingControlSize: CGFloat = 26
+
+    private var discardButton: some View {
+        Button(action: onCancel) {
+            Image(systemName: "trash").font(.system(size: 11, weight: .medium))
+                .foregroundStyle(StudioStyle.Indicator.foreground.opacity(0.55))
+                .frame(width: Self.recordingControlSize, height: Self.recordingControlSize)
+                .background(StudioStyle.Indicator.foreground.opacity(0.08), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Discard recording (Esc)")
+        .accessibilityLabel("Discard recording")
+    }
+
     private func closeButton(label: String) -> some View {
         Button(action: onCancel) {
             Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
@@ -294,11 +369,136 @@ public struct RecordingIndicatorView: View {
     private var status: String {
         if !phase.busy, let destination { return "Next transcript goes to \(destination)" }
         if phase == .recording && waitingForMicrophone { return "Waiting for microphone…" }
+        if phase == .processing, let activity { return activity }
         return switch phase {
         case .preparing: "Getting ready…"
         case .cancelling: "Cancelling…"
         default: pasting ? "Pasting…" : cleaning ? "Cleaning up…" : "Transcribing…"
         }
+    }
+}
+
+extension RecordingIndicatorView {
+    fileprivate func commandCard(_ card: CommandCard) -> some View {
+        let size = Self.size(card: card)
+        let icon = switch card.tone {
+        case .done: "checkmark.circle"
+        case .info: "text.bubble"
+        case .problem: "exclamationmark.triangle"
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: icon).font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(StudioStyle.Indicator.accent).frame(width: 16)
+                Text(card.title).font(Font(Self.cardTitleFont)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(action: onDismissCard) {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                        .frame(width: 20, height: 20)
+                        .background(StudioStyle.Indicator.accent.opacity(0.16), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Dismiss")
+            }
+            if !card.detail.isEmpty {
+                Text(card.detail).font(Font(Self.cardDetailFont)).lineLimit(6).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(StudioStyle.Indicator.accent.opacity(0.85)).padding(.leading, 25)
+            }
+            if !card.buttons.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(card.buttons, id: \.self) { button in
+                        Button { onCardButton(button) } label: {
+                            Text(button.title).font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 10).frame(height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(IndicatorRowButtonStyle())
+                    }
+                }
+                .padding(.leading, 25).padding(.top, 6)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(StudioStyle.Indicator.foreground)
+        .padding(14)
+        .frame(width: size.width - 16, height: size.height - 16, alignment: .topLeading)
+        .background(StudioStyle.Indicator.background, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(StudioStyle.Indicator.accent.opacity(0.25)))
+        .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+        .frame(width: size.width, height: size.height)
+        .preferredColorScheme(.dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Nami command: \(card.title)")
+    }
+}
+
+/// Green-tinted at rest; on hover a green gradient quickly fills it from the bottom.
+private struct FinishButton: View {
+    let label: String
+    let action: () -> Void
+    @State private var hovering: Bool
+
+    init(label: String, hovering: Bool = false, action: @escaping () -> Void) {
+        self.label = label
+        self.action = action
+        _hovering = State(initialValue: hovering)
+    }
+
+    var body: some View {
+        let size = RecordingIndicatorView.recordingControlSize
+        Button(action: action) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(hovering ? StudioStyle.Indicator.background : StudioStyle.Indicator.confirm)
+                .frame(width: size, height: size)
+                .background {
+                    ZStack {
+                        Circle().fill(StudioStyle.Indicator.confirm.opacity(0.18))
+                        LinearGradient(colors: [StudioStyle.Indicator.confirmLight, StudioStyle.Indicator.confirmDeep],
+                                       startPoint: .top, endPoint: .bottom)
+                            .scaleEffect(x: 1, y: hovering ? 1 : 0, anchor: .bottom)
+                            .clipShape(Circle())
+                    }
+                }
+                .shadow(color: StudioStyle.Indicator.confirm.opacity(hovering ? 0.5 : 0), radius: 5)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .background(HoverTracker { inside in
+            withAnimation(.easeOut(duration: 0.22)) { hovering = inside }
+        })
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The panel never becomes key and Nami is usually in the background while you dictate
+/// elsewhere, so hover uses an always-active tracking area rather than `onHover`.
+private struct HoverTracker: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackingView { TrackingView(onChange: onChange) }
+    func updateNSView(_ view: TrackingView, context: Context) { view.onChange = onChange }
+
+    final class TrackingView: NSView {
+        var onChange: (Bool) -> Void
+
+        init(onChange: @escaping (Bool) -> Void) {
+            self.onChange = onChange
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self))
+        }
+
+        override func mouseEntered(with event: NSEvent) { onChange(true) }
+        override func mouseExited(with event: NSEvent) { onChange(false) }
+        /// Tracks the pointer only; clicks go to the button above it.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

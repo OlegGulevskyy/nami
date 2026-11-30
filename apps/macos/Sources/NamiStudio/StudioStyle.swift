@@ -23,6 +23,11 @@ enum StudioStyle {
         static let background = Color(red: 0.106, green: 0.106, blue: 0.118)
         static let foreground = Color(red: 0.937, green: 0.937, blue: 0.957)
         static let accent = Color(red: 0.690, green: 0.702, blue: 0.980)
+        /// The finish button's tint and checkmark.
+        static let confirm = Color(red: 0.302, green: 0.784, blue: 0.459)
+        /// The hover fill runs from `confirmLight` at the top to `confirmDeep` at the bottom.
+        static let confirmLight = Color(red: 0.494, green: 0.902, blue: 0.592)
+        static let confirmDeep = Color(red: 0.169, green: 0.635, blue: 0.369)
     }
 }
 

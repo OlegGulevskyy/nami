@@ -46,6 +46,14 @@ final class CleanupService {
     }
 
     func folder(for model: QwenModel) -> URL { QwenModelAssets.directory(for: model, root: modelsRoot) }
+
+    /// The installed model as a chat model. It is the same instance cleanup uses, so the
+    /// weights load once and deleting the model unloads it for both.
+    func chatModel(_ model: QwenModel) -> (any ChatModel)? {
+        refreshAvailability()
+        guard installed.contains(model.engine), removingEngine != model.engine else { return nil }
+        return processors[model.engine] as? QwenTextProcessor
+    }
     func isInstalled(_ engine: CleanupEngine) -> Bool { installed.contains(engine) }
     var automaticEngine: CleanupEngine {
         installed.contains(.qwen) ? .qwen : (installed.contains(.qwen17) ? .qwen17 : (installed.contains(.qwen4) ? .qwen4 : .vocabulary))

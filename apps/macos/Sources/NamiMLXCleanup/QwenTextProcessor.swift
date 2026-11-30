@@ -12,6 +12,8 @@ public actor QwenTextProcessor: TextProcessor {
     private var container: ModelContainer?
     private var loading: Task<ModelContainer, Error>?
     private var promptCache = DraftGeneration.PromptCache()
+    /// One per chat purpose, so the command router's long context survives a summary.
+    private var chatCaches: [String: DraftGeneration.PromptCache] = [:]
 
     public init(model: QwenModel = .qwen06, directory: URL? = nil, speculativeDecoding: Bool = true) {
         self.model = model
@@ -45,6 +47,7 @@ public actor QwenTextProcessor: TextProcessor {
         loading = nil
         container = nil
         promptCache = DraftGeneration.PromptCache()
+        chatCaches = [:]
         GPU.clearCache()
     }
 
@@ -112,11 +115,39 @@ public actor QwenTextProcessor: TextProcessor {
         }
     }
 
+    /// Greedy, so the same command and context always route the same way.
+    private func generate(_ messages: [ModelPromptMessage], draft: String, maxTokens: Int, cache key: String) async throws -> String {
+        try await prepare()
+        guard let container else { throw CleanupFailure.unavailable("Qwen could not load.") }
+        let cache = chatCaches[key] ?? DraftGeneration.PromptCache()
+        chatCaches[key] = cache
+        return try await container.perform { context in
+            try Task.checkCancellation()
+            let input = try await context.processor.prepare(input: UserInput(
+                messages: messages.map { ["role": $0.role, "content": $0.content] },
+                additionalContext: ["enable_thinking": false]))
+            let result = try DraftGeneration.generate(input: input, draft: draft.isEmpty ? [] : context.tokenizer.encode(text: draft),
+                parameters: GenerateParameters(maxTokens: maxTokens, temperature: 0), context: context, blockSize: 16, promptCache: cache)
+            try Task.checkCancellation()
+            return Self.removingReasoning(result.output).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
     /// Thinking output starts with a reasoning block. Drop only a complete one;
     /// an unfinished block stays so the format check rejects it.
     static func removingReasoning(_ output: String) -> String {
         let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix("<think>"), let end = text.range(of: "</think>") else { return output }
         return String(text[end.upperBound...])
+    }
+}
+
+extension QwenTextProcessor: ChatModel {
+    public func warm(_ messages: [ModelPromptMessage], cache: String) async throws {
+        _ = try await generate(messages, draft: "", maxTokens: 1, cache: cache)
+    }
+
+    public func reply(to messages: [ModelPromptMessage], copying draft: String, maxTokens: Int, cache: String) async throws -> String {
+        try await generate(messages, draft: draft, maxTokens: maxTokens, cache: cache)
     }
 }
