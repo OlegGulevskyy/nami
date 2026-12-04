@@ -98,6 +98,8 @@ final class CleanupService {
         warmTask = Task { [weak self] in
             defer { self?.warming = false; self?.warmTask = nil }
             try? await processor.prepare()
+            // Hybrid cleanup has no model to load; open the connection instead.
+            await (processor as? GroqTextProcessor)?.warm()
         }
     }
 
@@ -129,8 +131,15 @@ final class CleanupService {
                 preparationSeconds: nil, memoryRevision: request.memory.revision, reason: "Model deletion is in progress. Original text kept.")
         }
         let started = ContinuousClock.now
-        let budget = min(30, max(0.05, timeout.isFinite ? timeout : 1))
-        var result = try await runners[selected]!.run(request, timeout: .seconds(budget))
+        var budget = min(30, max(0.05, timeout.isFinite ? timeout : 1))
+        // Hybrid enforces its own deadline, fallback model included; this is only a backstop.
+        if selected == .groq { budget = GroqCleanupClient.seconds(GroqCleanupClient.totalTimeout) + 0.25 }
+        guard let runner = runners[selected] else {
+            return CleanupResult(id: request.id, provider: selected.rawValue, rawText: request.rawText, text: request.rawText,
+                outcome: .unavailable, elapsedSeconds: 0, preparationSeconds: nil, memoryRevision: request.memory.revision,
+                reason: "\(selected.title) cleanup is unavailable. Original text kept.")
+        }
+        var result = try await runner.run(request, timeout: .seconds(budget))
         promptStore?.record(result)
         if engine == .automatic, result.outcome == .unavailable {
             let order: [CleanupEngine] = [.qwen, .qwen17, .vocabulary]

@@ -28,12 +28,32 @@ enum RecognitionReview {
         return nil
     }
 
+    /// Writes vocabulary terms with their saved capitalization in a single pass over the
+    /// original text. The longest term wins, so a shorter term ("Claude") never rewrites
+    /// part of a longer one ("CLAUDE.md"), a file name ("claude.json") or a domain.
     static func canonicalCase(_ text: String, vocabulary: String) -> String {
-        terms(vocabulary).sorted { $0.count > $1.count }.reduce(text) { text, term in
-            let phrase = term.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s+")
-            guard let regex = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}_])" + phrase + "(?![\\p{L}\\p{N}_])", options: .caseInsensitive) else { return text }
-            return regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: NSRegularExpression.escapedTemplate(for: term))
+        var seen = Set<String>()
+        let terms = terms(vocabulary).sorted { $0.count > $1.count }.filter { seen.insert(key($0)).inserted }
+        guard !terms.isEmpty else { return text }
+        let alternatives = terms.map { term in
+            term.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s+")
         }
+        // A word character, or a dot inside a name (file.md, example.com), continues a token.
+        let pattern = "(?<![\\p{L}\\p{M}\\p{N}_]|[\\p{L}\\p{M}\\p{N}_]\\.)(?:" + alternatives.joined(separator: "|")
+            + ")(?![\\p{L}\\p{M}\\p{N}_]|\\.[\\p{L}\\p{M}\\p{N}_])"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return text }
+        let replacements = Dictionary(terms.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
+        var output = text
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: text), let term = replacements[key(String(text[range]))],
+                  let outputRange = Range(match.range, in: output) else { continue }
+            output.replaceSubrange(outputRange, with: term)
+        }
+        return output
+    }
+
+    private static func key(_ term: String) -> String {
+        term.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private static func terms(_ vocabulary: String) -> [String] {
