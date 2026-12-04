@@ -86,6 +86,7 @@ public final class StudioSession {
     }
     var serverEndpoint: NamiServerEndpoint? { NamiServerEndpoint(address: settings.serverURL) }
     @ObservationIgnored private let dictationKeys: DictationAPIKeyStore
+    @ObservationIgnored private let groqKey: GroqKeyCache
     private var dictationKeyRevision = 0
 
     func hasDictationKey(_ provider: DictationProvider) throws -> Bool {
@@ -97,6 +98,45 @@ public final class StudioSession {
         try dictationKeys.save(provider, key.trimmingCharacters(in: .whitespacesAndNewlines))
         dictationKeyRevision += 1
         settingsChanged()
+        if provider == .groq {
+            groqKey.invalidate()
+            applyCleanupDefault()
+        }
+    }
+
+    /// Off, Hybrid (on-device recognition, then Groq), or on-device Qwen 3 4B.
+    public enum CleanupMode: String, CaseIterable, Sendable {
+        case off, hybrid, local
+    }
+
+    public var cleanupMode: CleanupMode {
+        guard settings.cleanupEnabled else { return .off }
+        return settings.cleanupEngine == .groq ? .hybrid : .local
+    }
+
+    public func setCleanupMode(_ mode: CleanupMode) {
+        var updated = settings
+        updated.cleanupChosen = true
+        switch mode {
+        case .off: updated.cleanupEnabled = false
+        case .hybrid: updated.cleanupEnabled = true; updated.cleanupEngine = .groq
+        case .local: updated.cleanupEnabled = true; updated.cleanupEngine = .qwen4
+        }
+        settings = updated
+    }
+
+    /// Hybrid cleanup is the default while a Groq key is saved, until the user picks a mode.
+    /// Called at launch and when the key changes; an earlier explicit local choice is kept.
+    public func applyCleanupDefault() {
+        guard !settings.cleanupChosen, !(settings.cleanupEnabled && settings.cleanupEngine != .groq) else { return }
+        let hasKey = (try? hasDictationKey(.groq)) ?? false
+        var updated = settings
+        if hasKey {
+            updated.cleanupEnabled = true; updated.cleanupEngine = .groq
+        } else if settings.cleanupEngine == .groq {
+            updated.cleanupEnabled = false; updated.cleanupEngine = .automatic
+        }
+        if updated != settings { settings = updated }
     }
     public let project: URL
     public private(set) var phase: StudioPhase = .idle
@@ -174,6 +214,7 @@ public final class StudioSession {
     @ObservationIgnored private let pastePreparer: @MainActor () -> PreparedTranscriptPaste
     @ObservationIgnored private let destinationPinner: @MainActor () async -> TranscriptPinAttempt
     @ObservationIgnored private let selectionReading: SelectionReading
+    @ObservationIgnored private let screenContextReading: ScreenContextReading
     @ObservationIgnored private var highlightWatch: Task<Void, Never>?
     @ObservationIgnored private var highlightTracker = HighlightTracker()
     /// Words in the latest live preview, which places highlights in the speech.
@@ -206,6 +247,8 @@ public final class StudioSession {
                 destinationPinner: @escaping @MainActor () async -> TranscriptPinAttempt = { .failed("Pinning is unavailable.") },
                 // Unavailable by default: the live reader copies in Google editors.
                 selectionReading: SelectionReading = .unavailable,
+                // Unavailable by default: the live reader inspects the frontmost app.
+                screenContextReading: ScreenContextReading = .unavailable,
                 engineBuilder: (@MainActor (StudioSettings) throws -> any TranscriptionEngine)? = nil,
                 dictationKeyStore: DictationAPIKeyStore? = nil,
                 cleanupProcessors: [CleanupEngine: any TextProcessor] = [:],
@@ -229,8 +272,13 @@ public final class StudioSession {
         let serverConnection = NamiServerConnection()
         let dictationKeys = dictationKeyStore ?? (CommandLine.arguments.contains("--snapshot") ? .unavailable : .keychain())
         self.dictationKeys = dictationKeys
+        // Loaded lazily, when Hybrid cleanup first runs or warms up, then kept until the key changes.
+        let groqKey = GroqKeyCache(load: { await MainActor.run { (try? dictationKeys.load(.groq)) ?? nil } })
+        self.groqKey = groqKey
+        var processors = cleanupProcessors
+        if processors[.groq] == nil { processors[.groq] = GroqTextProcessor(apiKey: { await groqKey.key() }) }
         self.debugging = DebuggingSession(directory: debuggingDirectory,
-            cleanupService: CleanupService(processors: cleanupProcessors, modelsRoot: modelDirectory ?? QwenModelAssets.root,
+            cleanupService: CleanupService(processors: processors, modelsRoot: modelDirectory ?? QwenModelAssets.root,
                                            serverConnection: serverConnection),
             apiKeyStore: CommandLine.arguments.contains("--snapshot") ? nil
                 : .keychain(account: debuggingDirectory.standardizedFileURL.path))
@@ -242,6 +290,7 @@ public final class StudioSession {
         self.pastePreparer = pastePreparer
         self.destinationPinner = destinationPinner
         self.selectionReading = selectionReading
+        self.screenContextReading = screenContextReading
         self.engineBuilder = engineBuilder ?? { settings in
             if let provider = DictationProvider(engineID: settings.engine) {
                 let configuration = DictationCloudConfiguration(provider: provider, model: settings.cloudModel(for: provider),
@@ -407,6 +456,8 @@ public final class StudioSession {
         automaticPreparationEnabled = true
         refreshPermissions()
         if settings.cleanupEnabled { cleanupService.prewarm(settings.cleanupEngine) }
+        // Load the word list screen context filters with, off the main thread, before the first recording.
+        if settings.screenContextEnabled { Task.detached(priority: .utility) { _ = CommonWords.contains("the") } }
     }
 
     /// A download can repair an earlier failed preparation without changing the selection.
@@ -474,6 +525,9 @@ public final class StudioSession {
         let options = configured
         let paste = options.pasteWhenFinished ? pastePreparer() : nil
         let prompt = selectedPrompt?.reference ?? ""
+        // Read what is on screen now, while the microphone starts; capped, so Stop never waits for it.
+        let screenContext: Task<ScreenContext?, Never>? = mode == .dictation && options.screenContextEnabled
+            ? Task { [screenContextReading] in await screenContextReading.capture() } : nil
         operation = Task { [weak self] in
             guard let self else { return }
             var samples: [Float] = []
@@ -530,6 +584,10 @@ public final class StudioSession {
                     } else { onPartial = nil }
                     try await engine.startLive(sessionID: id, language: options.language == "auto" ? nil : options.language,
                                                vocabulary: options.vocabulary, onPartial: onPartial)
+                    // Audio waits in the stream meanwhile; the context read is capped at 150 ms.
+                    let screen = await screenContext?.value
+                    try self.check(id)
+                    await engine.setBiasTerms(self.biasTerms(options, screen: screen), sessionID: id)
                     for try await chunk in liveAudio.stream {
                         try self.check(id)
                         try await engine.append(chunk, sessionID: id)
@@ -602,6 +660,7 @@ public final class StudioSession {
                 let text = try await engine.finish(sessionID: id)
                 try self.check(id)
                 rawText = text
+                let screen = await screenContext?.value
                 if mode == .command {
                     await self.completeCommand(id: id, date: date, text: text, samples: samples, statistics: stats,
                                                latency: Self.seconds(since: stop), input: self.inputName, options: options, prompt: prompt)
@@ -609,7 +668,7 @@ public final class StudioSession {
                     try await self.complete(id: id, date: date, text: text, samples: samples, statistics: stats,
                                   latency: Self.seconds(since: stop), input: self.inputName,
                                   options: options, prompt: prompt, paste: paste, allowsPin: true, runsActions: true,
-                                  speculative: speculative, highlights: highlights)
+                                  speculative: speculative, highlights: highlights, screenContext: screen)
                 }
                 await speculative?.cancel()
             } catch {
@@ -720,6 +779,7 @@ public final class StudioSession {
                 let stop = ContinuousClock.now
                 try await engine.start(sessionID: id, language: options.language == "auto" ? nil : options.language,
                                        vocabulary: options.vocabulary, onPartial: nil)
+                await engine.setBiasTerms(self.biasTerms(options, screen: nil), sessionID: id)
                 for offset in stride(from: 0, to: samples.count, by: 1600) {
                     try self.check(id)
                     try await engine.append(AudioChunk(samples: Array(samples[offset..<min(samples.count, offset + 1600)]), timestamp: Double(offset) / AudioChunk.sampleRate), sessionID: id)
@@ -1040,7 +1100,7 @@ public final class StudioSession {
                           latency: Double, input: String, options: StudioSettings, prompt: String,
                           paste: PreparedTranscriptPaste? = nil, allowsPin: Bool = false, runsActions: Bool = false,
                           replacing previous: RecordingRun? = nil, speculative: SpeculativeCleanup? = nil,
-                          highlights: [CapturedHighlight] = []) async throws {
+                          highlights: [CapturedHighlight] = [], screenContext: ScreenContext? = nil) async throws {
         let started = ContinuousClock.now
         // Only live dictation runs actions; imports and retries just transcribe.
         refreshActionsIfChanged()
@@ -1069,6 +1129,8 @@ public final class StudioSession {
             let memory = options.cleanupUseMemory ? debugging.cleanupLab.memory : CleanupMemory()
             var request = CleanupRequest(id: id, rawText: original, language: options.language, memory: memory)
             request.prompts = debugging.promptStore.configuration
+            request.screenContext = screenContext
+            request.vocabulary = VocabularyBias.parse(options.vocabulary)
             processing = try await speculative?.finish(matching: request)
             if let processing { debugging.promptStore.record(processing) }
             else {
@@ -1139,6 +1201,13 @@ public final class StudioSession {
         phase = .idle
     }
 
+    /// The user's vocabulary, saved corrections as aliases, and distinctive words on screen.
+    private func biasTerms(_ options: StudioSettings, screen: ScreenContext?) -> [VocabularyBiasTerm] {
+        VocabularyBias.terms(vocabulary: options.vocabulary,
+                             corrections: options.cleanupUseMemory ? debugging.cleanupLab.memory.vocabulary : [],
+                             language: options.language, screenTerms: screen?.recognitionTerms ?? [])
+    }
+
     private func highlightStillSelected(_ highlights: [CapturedHighlight]) async -> Bool {
         guard let current = await selectionReading.read()?.trimmingCharacters(in: .whitespacesAndNewlines), !current.isEmpty
         else { return false }
@@ -1184,7 +1253,10 @@ public final class StudioSession {
             return "\(options.engine)|\(options.cloudModel(for: provider))|\(options.cloudRegion(for: provider).rawValue)|\(dictationKeyRevision)"
         }
         // Server settings must not reload a local model, so only the server engine keys on them.
-        return options.engine == "server" ? "server|" + options.serverURL : options.engine + "|" + options.modelFolder
+        if options.engine == "server" { return "server|" + options.serverURL }
+        // Downloading the vocabulary boost reloads Parakeet with it.
+        if options.engine == "fast" { return "fast|\(options.modelFolder)|\(FastTranscriptionEngine.vocabularyBoostInstalled)" }
+        return options.engine + "|" + options.modelFolder
     }
 
     private func retainUnfinishedPreparation() {

@@ -8,6 +8,7 @@ struct ModelsView: View {
     @State private var showingHelp = false
     @State private var error: String?
     @State private var installed = FastTranscriptionEngine.installed
+    @State private var boostInstalled = FastTranscriptionEngine.vocabularyBoostInstalled
     @State private var download: Task<Void, Never>?
     @Environment(\.studioPageVisible) private var visible
     private var locked: Bool { session.busyForUpdate }
@@ -42,15 +43,20 @@ struct ModelsView: View {
                 } else {
                     parakeet
                 }
+                CleanupSettingsView(session: session)
+                // Cloud dictation already shows the same Groq key above.
+                if session.cleanupMode == .hybrid && session.settings.engine != DictationProvider.groq.engineID {
+                    CloudDictationSettingsView(session: session)
+                }
                 if let error {
                     Text(error).font(.system(size: 13)).foregroundStyle(.red).textSelection(.enabled)
                 }
             }
             .padding(28).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
         }
-        .onStudioPageVisibility(appear: { installed = FastTranscriptionEngine.installed })
+        .onStudioPageVisibility(appear: refreshInstalled)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if visible { installed = FastTranscriptionEngine.installed }
+            if visible { refreshInstalled() }
         }
         .alert("Delete Parakeet?", isPresented: $confirmDeletion) {
             Button("Delete model", role: .destructive) {
@@ -66,7 +72,30 @@ struct ModelsView: View {
         }
     }
 
+    private func refreshInstalled() {
+        installed = FastTranscriptionEngine.installed
+        boostInstalled = FastTranscriptionEngine.vocabularyBoostInstalled
+    }
+
     private var parakeet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            parakeetModel
+            // Installs from before vocabulary boosting have Parakeet without the CTC spotter.
+            if installed && !boostInstalled && download == nil && !session.modelMaintenance {
+                HStack(spacing: 12) {
+                    Text("Vocabulary boost")
+                    Spacer()
+                    Button("Download", action: downloadBoost).buttonStyle(.plain).preferenceControl().disabled(locked)
+                        .help("Spell your vocabulary and on-screen terms correctly. About 100 MB.")
+                }
+            }
+        }
+        .font(.system(size: 13))
+        .padding(20).background(StudioStyle.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(StudioStyle.line))
+    }
+
+    private var parakeetModel: some View {
         HStack(spacing: 12) {
             Text("Parakeet").font(.system(size: 15, weight: .semibold))
             Spacer()
@@ -92,20 +121,21 @@ struct ModelsView: View {
                 .help("Manage Parakeet").accessibilityLabel("Manage Parakeet")
             } else {
                 Button("Download", action: downloadModel).studioProminentButton().disabled(locked)
-                    .help("Download Parakeet, approximately 630 MB")
+                    .help("Download Parakeet and its vocabulary boost, approximately 730 MB")
             }
         }
-        .font(.system(size: 13))
-        .padding(20).background(StudioStyle.surface, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(StudioStyle.line))
     }
 
-    private func downloadModel() {
+    private func downloadBoost() { startDownload { try await FastTranscriptionEngine.downloadVocabularyBoost() } }
+
+    private func downloadModel() { startDownload { try await FastTranscriptionEngine.download() } }
+
+    private func startDownload(_ operation: @escaping @MainActor () async throws -> Void) {
         error = nil
         download = Task {
-            defer { download = nil; installed = FastTranscriptionEngine.installed }
+            defer { download = nil; refreshInstalled() }
             do {
-                try await FastTranscriptionEngine.download()
+                try await operation()
                 try Task.checkCancellation()
                 if session.settings.engine == "fast" { session.prepareInstalledParakeet() }
             } catch is CancellationError {

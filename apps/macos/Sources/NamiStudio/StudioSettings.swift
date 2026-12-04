@@ -15,6 +15,10 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     public var cleanupEngine: CleanupEngine = .automatic
     public var cleanupTimeoutSeconds = 1.0
     public var cleanupUseMemory = true
+    /// Set once the user picks a cleanup mode. Until then Hybrid is the default whenever a Groq key is saved.
+    public var cleanupChosen = false
+    /// Reads the frontmost app's title and text near the cursor at recording start, to spell terms.
+    public var screenContextEnabled = true
     public var audioDirectory = ""
     /// nil follows the system default; a UID pins Nami to a specific microphone.
     public var microphoneUID: String?
@@ -37,7 +41,8 @@ public struct StudioSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case engine, modelFolder, language, vocabulary, transcriptFont, appearance, saveAudio, copyWhenFinished, pasteWhenFinished, audioDirectory, microphoneUID, skillsFolder
-        case cleanupEnabled, cleanupEngine, cleanupTimeoutSeconds, cleanupUseMemory, quoteHighlights, serverURL
+        case cleanupEnabled, cleanupEngine, cleanupTimeoutSeconds, cleanupUseMemory, cleanupChosen, screenContextEnabled
+        case quoteHighlights, serverURL
         case cloudModels, cloudRegions
     }
 
@@ -59,6 +64,8 @@ public struct StudioSettings: Codable, Equatable, Sendable {
         let timeout = try values.decodeIfPresent(Double.self, forKey: .cleanupTimeoutSeconds) ?? 1
         cleanupTimeoutSeconds = timeout.isFinite ? min(10, max(0.1, timeout)) : 1
         cleanupUseMemory = try values.decodeIfPresent(Bool.self, forKey: .cleanupUseMemory) ?? true
+        cleanupChosen = try values.decodeIfPresent(Bool.self, forKey: .cleanupChosen) ?? false
+        screenContextEnabled = try values.decodeIfPresent(Bool.self, forKey: .screenContextEnabled) ?? true
         audioDirectory = try values.decodeIfPresent(String.self, forKey: .audioDirectory) ?? ""
         microphoneUID = try values.decodeIfPresent(String.self, forKey: .microphoneUID)
         skillsFolder = try values.decodeIfPresent(String.self, forKey: .skillsFolder) ?? ""

@@ -2,8 +2,38 @@ import Foundation
 
 public enum CleanupPrompt {
     public static func input(_ request: CleanupRequest, highlightEdits: Bool = false) -> String {
-        let examples = examples(request)
         let text = request.memory.replacingVocabulary(in: request.rawText, language: request.language)
+        let sections = memorySections(request, text: text, highlightEdits: highlightEdits)
+        let context = sections.isEmpty ? "" : sections.joined(separator: "\n\n") + "\n\n"
+        return PromptConfiguration.render(request.prompts[.cleanupUser], values: [
+            "context": context, "transcript": quoted(text), "language": request.language,
+        ])
+    }
+
+    /// The system and user messages for Hybrid cleanup: screen context, the user's vocabulary
+    /// and saved corrections, then the transcript as a quoted string.
+    public static func hybridMessages(_ request: CleanupRequest) -> [ModelPromptMessage] {
+        let text = request.memory.replacingVocabulary(in: request.rawText, language: request.language)
+        var sections: [String] = []
+        if let screen = request.screenContext?.promptSection(), !screen.isEmpty { sections.append(screen) }
+        if !request.vocabulary.isEmpty {
+            sections.append("The user's vocabulary (preferred spellings): " + request.vocabulary.prefix(80).joined(separator: ", "))
+        }
+        let rules = request.memory.vocabulary
+            .filter { ($0.language == request.language || request.language == "auto") && !$0.heard.isEmpty && !$0.replacement.isEmpty }
+            .prefix(40).map { "- \(quoted($0.heard)) → \(quoted($0.replacement))" }
+        if !rules.isEmpty { sections.append("The user's saved corrections (heard → write):\n" + rules.joined(separator: "\n")) }
+        sections += memorySections(request, text: text, highlightEdits: true)
+        let context = sections.isEmpty ? "" : sections.joined(separator: "\n\n") + "\n\n"
+        let user = PromptConfiguration.render(request.prompts[.hybridUser], values: [
+            "context": context, "transcript": quoted(text), "language": request.language,
+        ])
+        return [ModelPromptMessage(role: "system", content: request.prompts[.hybridSystem]),
+                ModelPromptMessage(role: "user", content: user)]
+    }
+
+    private static func memorySections(_ request: CleanupRequest, text: String, highlightEdits: Bool) -> [String] {
+        let examples = examples(request)
         // A small model follows a short, explicit edit more reliably than two
         // nearly identical example paragraphs. Keep full examples for rewrites.
         var sections = examples.filter { !highlightEdits || savedEdit($0) == nil }.map {
@@ -15,10 +45,7 @@ public enum CleanupPrompt {
                 sections.append(request.prompts[.editsHeading] + "\n" + edits.joined(separator: "\n"))
             }
         }
-        let context = sections.isEmpty ? "" : sections.joined(separator: "\n\n") + "\n\n"
-        return PromptConfiguration.render(request.prompts[.cleanupUser], values: [
-            "context": context, "transcript": quoted(text), "language": request.language,
-        ])
+        return sections
     }
 
     /// Describe small edits the user actually made to a generated result. This
@@ -107,6 +134,27 @@ public enum CleanupOutput {
         guard cue.contains(" actually no ") || cue.contains(" no sorry ") else { return false }
         let disfluencies: Set<String> = ["um", "uh", "erm", "actually", "no", "sorry"]
         return Set(before).subtracting(disfluencies).isSubset(of: Set(after))
+    }
+
+    /// Plain text from a chat model: drops a leading reasoning block, a JSON string envelope,
+    /// and quotes around the whole answer that the transcript itself did not have.
+    public static func plainText(_ output: String, original: String) -> String {
+        var text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("<think>"), let end = text.range(of: "</think>") {
+            text = String(text[end.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        text = removingStringEnvelope(text, original: original).trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pairs: [(Character, Character)] = [("\"", "\""), ("“", "”"), ("‘", "’"), ("'", "'"), ("«", "»")]
+        for (open, close) in pairs where text.count >= 2 && text.first == open && text.last == close {
+            guard !(source.first == open && source.last == close) else { break }
+            let inner = text.dropFirst().dropLast()
+            // "a" and "b" is two quotations, not one wrapped answer.
+            guard !inner.contains(close), !inner.contains(open) else { break }
+            text = inner.trimmingCharacters(in: .whitespacesAndNewlines)
+            break
+        }
+        return text
     }
 
     /// A chat model may quote its entire answer as a JSON string. Decode only

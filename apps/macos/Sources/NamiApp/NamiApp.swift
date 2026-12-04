@@ -40,6 +40,7 @@ struct NamiApp: App {
                                     permissions: previewPermissions, pastePreparer: StudioSession.systemPastePreparer,
                                     destinationPinner: StudioSession.systemDestinationPinner,
                                     selectionReading: snapshot ? .unavailable : .system(),
+                                    screenContextReading: snapshot ? .unavailable : .system(),
                                     captureBuilder: StudioSession.systemCapture,
                                     inputVolumeControl: snapshot ? InputVolumeControl(read: { _ in 0.6 }, write: { _, _ in }) : .system,
                                     actionRunner: { step in if !snapshot { try await StudioSession.systemActionRunner(step) } },
@@ -53,6 +54,8 @@ struct NamiApp: App {
         if !args.contains("--snapshot") {
             _recordingIndicator = State(initialValue: RecordingIndicatorController(session: session))
             RecordingShortcuts.install(for: session)
+            // Hybrid cleanup is the default once a Groq key is saved, unless a mode was chosen.
+            session.applyCleanupDefault()
             session.prepareForRecording()
         }
     }

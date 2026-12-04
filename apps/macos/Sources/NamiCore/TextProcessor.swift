@@ -7,6 +7,10 @@ public struct CleanupRequest: Sendable {
     public var memory: CleanupMemory
     public var prompts = PromptConfiguration()
     public var promptObserver: ModelPromptObserver?
+    /// What was on screen when the recording started; only Hybrid cleanup uses it.
+    public var screenContext: ScreenContext?
+    /// Settings → Vocabulary terms, as preferred spellings.
+    public var vocabulary: [String] = []
 
     public init(id: UUID = UUID(), rawText: String, language: String = "en", memory: CleanupMemory = .init()) {
         self.id = id
