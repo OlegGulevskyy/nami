@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Off, Hybrid (Parakeet on this Mac, then Groq), or Qwen 3 4B on this Mac.
+/// Text cleanup after speech to text: Off, Groq in the cloud, or Qwen 3 4B on this Mac.
 struct CleanupSettingsView: View {
     @Bindable var session: StudioSession
     @State private var showingHelp = false
@@ -10,21 +10,19 @@ struct CleanupSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                Text("Cleanup").font(.system(size: 15, weight: .semibold))
+                Text("Text cleanup").font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Picker("Cleanup", selection: Binding(get: { session.cleanupMode }, set: { session.setCleanupMode($0) })) {
-                    Text("Off").tag(StudioSession.CleanupMode.off)
-                    Text("Hybrid").tag(StudioSession.CleanupMode.hybrid)
-                    Text("On-device").tag(StudioSession.CleanupMode.local)
+                Picker("Text cleanup", selection: Binding(get: { session.cleanupMode }, set: { session.setCleanupMode($0) })) {
+                    ForEach(StudioSession.CleanupMode.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .accessibilityLabel("Cleanup")
+                .accessibilityLabel("Text cleanup")
                 Button { showingHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
                     .buttonStyle(.plain).foregroundStyle(StudioStyle.quiet)
-                    .help("About cleanup").accessibilityLabel("About cleanup")
+                    .help("About text cleanup").accessibilityLabel("About text cleanup")
                     .popover(isPresented: $showingHelp, arrowEdge: .bottom) { help }
             }
-            if session.cleanupMode == .local { localModel }
+            if session.cleanupMode == .localQwen { localModel }
         }
         .font(.system(size: 13))
         .padding(20).background(StudioStyle.surface, in: RoundedRectangle(cornerRadius: 12))
@@ -34,11 +32,10 @@ struct CleanupSettingsView: View {
 
     private var help: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Cleanup").font(.system(size: 13, weight: .semibold))
-            Text("Cleanup fixes punctuation, removes filler words and spells names and code terms before Nami pastes.")
-            Text("Hybrid recognizes your speech on this Mac, then Groq polishes the text with your screen context in about a quarter of a second. It needs your Groq API key; Groq bills usage to your account.")
-            Text("If Groq is slow or offline, Nami pastes the on-device text after at most 2.5 seconds.")
-            Text("On-device uses Qwen 3 4B on this Mac. Nothing leaves your Mac.")
+            Text("Text cleanup").font(.system(size: 13, weight: .semibold))
+            Text("After speech to text, cleanup fixes punctuation, removes filler words and spells names and terms before Nami pastes. It works with either speech to text choice.")
+            Text("Groq sends the text, your vocabulary and the app you are dictating into to Groq with your API key, in about a quarter of a second. If Groq is slow or offline, Nami pastes the original text after at most 2.5 seconds. Groq bills usage to your account.")
+            Text("Local Qwen uses Qwen 3 4B on this Mac. Nothing leaves your Mac.")
         }
         .font(.system(size: 12)).frame(width: 320, alignment: .leading).padding(16)
     }

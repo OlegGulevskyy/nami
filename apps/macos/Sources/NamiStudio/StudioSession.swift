@@ -104,14 +104,23 @@ public final class StudioSession {
         }
     }
 
-    /// Off, Hybrid (on-device recognition, then Groq), or on-device Qwen 3 4B.
+    /// Text cleanup after speech to text: off, Groq in the cloud, or Qwen 3 4B on this Mac.
+    /// It works the same with either speech to text choice.
     public enum CleanupMode: String, CaseIterable, Sendable {
-        case off, hybrid, local
+        case off, groq, localQwen
+
+        public var title: String {
+            switch self {
+            case .off: "Off"
+            case .groq: "Groq"
+            case .localQwen: "Local Qwen"
+            }
+        }
     }
 
     public var cleanupMode: CleanupMode {
         guard settings.cleanupEnabled else { return .off }
-        return settings.cleanupEngine == .groq ? .hybrid : .local
+        return settings.cleanupEngine == .groq ? .groq : .localQwen
     }
 
     public func setCleanupMode(_ mode: CleanupMode) {
@@ -119,13 +128,13 @@ public final class StudioSession {
         updated.cleanupChosen = true
         switch mode {
         case .off: updated.cleanupEnabled = false
-        case .hybrid: updated.cleanupEnabled = true; updated.cleanupEngine = .groq
-        case .local: updated.cleanupEnabled = true; updated.cleanupEngine = .qwen4
+        case .groq: updated.cleanupEnabled = true; updated.cleanupEngine = .groq
+        case .localQwen: updated.cleanupEnabled = true; updated.cleanupEngine = .qwen4
         }
         settings = updated
     }
 
-    /// Hybrid cleanup is the default while a Groq key is saved, until the user picks a mode.
+    /// Groq cleanup is the default while a Groq key is saved, until the user picks a mode.
     /// Called at launch and when the key changes; an earlier explicit local choice is kept.
     public func applyCleanupDefault() {
         guard !settings.cleanupChosen, !(settings.cleanupEnabled && settings.cleanupEngine != .groq) else { return }
@@ -272,7 +281,7 @@ public final class StudioSession {
         let serverConnection = NamiServerConnection()
         let dictationKeys = dictationKeyStore ?? (CommandLine.arguments.contains("--snapshot") ? .unavailable : .keychain())
         self.dictationKeys = dictationKeys
-        // Loaded lazily, when Hybrid cleanup first runs or warms up, then kept until the key changes.
+        // Loaded lazily, when Groq cleanup first runs or warms up, then kept until the key changes.
         let groqKey = GroqKeyCache(load: { await MainActor.run { (try? dictationKeys.load(.groq)) ?? nil } })
         self.groqKey = groqKey
         var processors = cleanupProcessors
@@ -457,7 +466,7 @@ public final class StudioSession {
         refreshPermissions()
         if settings.cleanupEnabled { cleanupService.prewarm(settings.cleanupEngine) }
         // Load the word list screen context filters with, off the main thread, before the first recording.
-        if settings.screenContextEnabled { Task.detached(priority: .utility) { _ = CommonWords.contains("the") } }
+        if settings.readsScreenContext { Task.detached(priority: .utility) { _ = CommonWords.contains("the") } }
     }
 
     /// A download can repair an earlier failed preparation without changing the selection.
@@ -526,7 +535,8 @@ public final class StudioSession {
         let paste = options.pasteWhenFinished ? pastePreparer() : nil
         let prompt = selectedPrompt?.reference ?? ""
         // Read what is on screen now, while the microphone starts; capped, so Stop never waits for it.
-        let screenContext: Task<ScreenContext?, Never>? = mode == .dictation && options.screenContextEnabled
+        // Only Groq cleanup uses it, to spell names and terms, so nothing is read otherwise.
+        let screenContext: Task<ScreenContext?, Never>? = mode == .dictation && options.readsScreenContext
             ? Task { [screenContextReading] in await screenContextReading.capture() } : nil
         operation = Task { [weak self] in
             guard let self else { return }
@@ -584,10 +594,6 @@ public final class StudioSession {
                     } else { onPartial = nil }
                     try await engine.startLive(sessionID: id, language: options.language == "auto" ? nil : options.language,
                                                vocabulary: options.vocabulary, onPartial: onPartial)
-                    // Audio waits in the stream meanwhile; the context read is capped at 150 ms.
-                    let screen = await screenContext?.value
-                    try self.check(id)
-                    await engine.setBiasTerms(self.biasTerms(options, screen: screen), sessionID: id)
                     for try await chunk in liveAudio.stream {
                         try self.check(id)
                         try await engine.append(chunk, sessionID: id)
@@ -779,7 +785,6 @@ public final class StudioSession {
                 let stop = ContinuousClock.now
                 try await engine.start(sessionID: id, language: options.language == "auto" ? nil : options.language,
                                        vocabulary: options.vocabulary, onPartial: nil)
-                await engine.setBiasTerms(self.biasTerms(options, screen: nil), sessionID: id)
                 for offset in stride(from: 0, to: samples.count, by: 1600) {
                     try self.check(id)
                     try await engine.append(AudioChunk(samples: Array(samples[offset..<min(samples.count, offset + 1600)]), timestamp: Double(offset) / AudioChunk.sampleRate), sessionID: id)
@@ -1130,7 +1135,7 @@ public final class StudioSession {
             var request = CleanupRequest(id: id, rawText: original, language: options.language, memory: memory)
             request.prompts = debugging.promptStore.configuration
             request.screenContext = screenContext
-            request.vocabulary = VocabularyBias.parse(options.vocabulary)
+            request.vocabulary = VocabularyList.parse(options.vocabulary)
             processing = try await speculative?.finish(matching: request)
             if let processing { debugging.promptStore.record(processing) }
             else {
@@ -1201,13 +1206,6 @@ public final class StudioSession {
         phase = .idle
     }
 
-    /// The user's vocabulary, saved corrections as aliases, and distinctive words on screen.
-    private func biasTerms(_ options: StudioSettings, screen: ScreenContext?) -> [VocabularyBiasTerm] {
-        VocabularyBias.terms(vocabulary: options.vocabulary,
-                             corrections: options.cleanupUseMemory ? debugging.cleanupLab.memory.vocabulary : [],
-                             language: options.language, screenTerms: screen?.recognitionTerms ?? [])
-    }
-
     private func highlightStillSelected(_ highlights: [CapturedHighlight]) async -> Bool {
         guard let current = await selectionReading.read()?.trimmingCharacters(in: .whitespacesAndNewlines), !current.isEmpty
         else { return false }
@@ -1253,10 +1251,7 @@ public final class StudioSession {
             return "\(options.engine)|\(options.cloudModel(for: provider))|\(options.cloudRegion(for: provider).rawValue)|\(dictationKeyRevision)"
         }
         // Server settings must not reload a local model, so only the server engine keys on them.
-        if options.engine == "server" { return "server|" + options.serverURL }
-        // Downloading the vocabulary boost reloads Parakeet with it.
-        if options.engine == "fast" { return "fast|\(options.modelFolder)|\(FastTranscriptionEngine.vocabularyBoostInstalled)" }
-        return options.engine + "|" + options.modelFolder
+        return options.engine == "server" ? "server|" + options.serverURL : options.engine + "|" + options.modelFolder
     }
 
     private func retainUnfinishedPreparation() {

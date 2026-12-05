@@ -63,17 +63,35 @@ private func app(title: String, role: String = "AXTextArea", subrole: String? = 
     let terms = ScreenTermExtractor.terms(in: ["IMPORTANT PLEASE READ THIS NOW", "Meeting with Nami team. Nami ships. NAMI"],
                                           isCommonWord: { $0 == "meeting" })
     #expect(terms == ["Nami"])
-    // The cap keeps the prompt and the recognizer's vocabulary small.
+    // The cap keeps the cleanup prompt small.
     let many = (1...80).map { "TICKET-\($0)" }.joined(separator: " ")
     #expect(ScreenTermExtractor.terms(in: [many], limit: 40).count == 40)
 }
 
-@Test func recognitionTermsLeaveDictionaryWordsToCleanup() {
-    let context = ScreenContext(appName: "Slack", bundleID: "com.tinyspeck.slackmacgap",
-                                terms: ["Slack", "Note", "PostHog", "CLAUDE.md", "Nami", "MLX", "gpt-oss-120b"])
-    #expect(context.category == .chat)
-    let distinctive = ScreenContext.distinctive(context.terms, isCommonWord: { ["slack", "note"].contains($0) })
-    #expect(distinctive == ["PostHog", "CLAUDE.md", "Nami", "MLX", "gpt-oss-120b"])
+// Nami 1.2.0 took "Monitoring" from this window title as an unusual term, because the
+// system word list only holds base forms ("monitor").
+@Test func titleCaseWordsAndTheirInflectionsAreNotScreenTerms() {
+    #expect(ScreenTermExtractor.terms(in: ["gpt-backend-standalone / Investigate Cloud Monitoring Alert"]) == [])
+    let heading = "Sarah Deployed Kubernetes With Jira, Then Stopped Monitoring Alerts In PostHog"
+    #expect(ScreenTermExtractor.terms(in: [heading]) == ["Sarah", "Kubernetes", "Jira", "PostHog"])
+    for word in ["monitoring", "Monitoring", "Deployed", "alerts", "making", "stopped", "studies", "running", "Alert's"] {
+        #expect(CommonWords.contains(word), "\(word) is an English word")
+    }
+    for name in ["Kubernetes", "Jira", "Sarah", "PostHog"] {
+        #expect(!CommonWords.contains(name), "\(name) is not an English word")
+    }
+}
+
+@Test func inflectionsAreCheckedByTheirBaseFormOnly() {
+    #expect(CommonWords.baseForms(of: "monitoring").contains("monitor"))
+    #expect(CommonWords.baseForms(of: "making").contains("make"))
+    #expect(CommonWords.baseForms(of: "running").contains("run"))
+    #expect(CommonWords.baseForms(of: "studies").contains("study"))
+    #expect(CommonWords.baseForms(of: "deployed").contains("deploy"))
+    // -er and -ly are not inflections here, and short stems are never guessed.
+    #expect(CommonWords.baseForms(of: "docker").isEmpty)
+    #expect(CommonWords.baseForms(of: "elly").isEmpty)
+    #expect(CommonWords.baseForms(of: "bus").isEmpty)
 }
 
 @Test func passwordManagersAreNeverInspected() {
@@ -129,7 +147,6 @@ private func app(title: String, role: String = "AXTextArea", subrole: String? = 
     #expect(context.selectedText == "CLAUDE.md")
     // Terms nearest the cursor come first; the title's channel name follows.
     #expect(context.terms.prefix(2) == ["CLAUDE.md", "Sarah"])
-    #expect(context.recognitionTerms.contains("CLAUDE.md"))
 }
 
 @Test func longDocumentsAreReadAroundTheCursorWithoutCopyingTheWholeValue() throws {
@@ -186,14 +203,7 @@ private func app(title: String, role: String = "AXTextArea", subrole: String? = 
     #expect(ScreenContext().promptSection().isEmpty)
 }
 
-@Test func biasTermsMergeVocabularyCorrectionsAndScreenTerms() {
-    let corrections = [VocabularyCorrection(heard: "post hog", replacement: "PostHog"),
-                       VocabularyCorrection(heard: "claude md", replacement: "CLAUDE.md"),
-                       VocabularyCorrection(heard: "name me", replacement: "Nami", language: "fr")]
-    let terms = VocabularyBias.terms(vocabulary: "Nami, PostHog\nCLAUDE.md, nami", corrections: corrections,
-                                     language: "en", screenTerms: ["posthog", "GPT-1234", "Sarah"])
-    #expect(terms.map(\.text) == ["Nami", "PostHog", "CLAUDE.md", "GPT-1234", "Sarah"])
-    #expect(terms[1].aliases == ["post hog"] && terms[2].aliases == ["claude md"] && terms[0].aliases.isEmpty)
-    #expect(VocabularyBias.terms(vocabulary: "", screenTerms: (1...100).map { "Term\($0)x" }, limit: 30).count == 30)
-    #expect(VocabularyBias.parse(" A , ,b\n\nA ") == ["A", "b"])
+@Test func vocabularySplitsOnCommasAndLinesWithoutDuplicates() {
+    #expect(VocabularyList.parse(" A , ,b\n\nA ") == ["A", "b"])
+    #expect(VocabularyList.parse("Nami, PostHog\nCLAUDE.md, nami") == ["Nami", "PostHog", "CLAUDE.md"])
 }

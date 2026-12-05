@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the user was looking at when a recording started, read through Accessibility.
-/// It helps recognition and cleanup spell names and terms correctly; it is never pasted
+/// It helps Groq cleanup spell names and terms correctly; it is never pasted
 /// or saved in history, and the prompt log keeps it without the text read from the app.
 /// Password fields and password managers are never read.
 public struct ScreenContext: Codable, Sendable, Equatable {
@@ -37,9 +37,6 @@ public struct ScreenContext: Codable, Sendable, Equatable {
     public var selectedText: String
     /// High-signal names and identifiers found on screen, nearest the cursor first.
     public var terms: [String]
-    /// The terms distinctive enough to bias speech recognition. Ordinary dictionary words
-    /// ("Slack", "Note") are left to cleanup, so recognition never rewrites common speech.
-    public var recognitionTerms: [String]
 
     /// Terms are extracted from the title and text when not given.
     public init(appName: String = "", bundleID: String = "", category: Category? = nil, windowTitle: String = "",
@@ -51,9 +48,7 @@ public struct ScreenContext: Codable, Sendable, Equatable {
         self.nearbyText = nearbyText
         self.selectedText = selectedText
         self.category = category ?? Self.classify(bundleID: bundleID, host: host)
-        let terms = terms ?? ScreenTermExtractor.terms(in: [selectedText, nearbyText, windowTitle], limit: Self.termLimit)
-        self.terms = terms
-        recognitionTerms = Self.distinctive(terms)
+        self.terms = terms ?? ScreenTermExtractor.terms(in: [selectedText, nearbyText, windowTitle], limit: Self.termLimit)
     }
 
     public var isEmpty: Bool {
@@ -66,17 +61,6 @@ public struct ScreenContext: Codable, Sendable, Equatable {
         if !nearbyText.isEmpty { copy.nearbyText = "[\(nearbyText.count) characters, not saved]" }
         if !selectedText.isEmpty { copy.selectedText = "[\(selectedText.count) characters, not saved]" }
         return copy
-    }
-
-    public static func distinctive(_ terms: [String], isCommonWord: (String) -> Bool = CommonWords.contains) -> [String] {
-        terms.filter { term in
-            guard term.count >= 3 else { return false }
-            let letters = term.filter(\.isLetter)
-            // Identifiers with digits, underscores, dots or inner capitals are never ordinary words.
-            if term.contains(where: { $0.isNumber || $0 == "_" || $0 == "." || $0 == "-" }) { return true }
-            if letters.dropFirst().contains(where: \.isUppercase) && letters != letters.uppercased() { return true }
-            return !isCommonWord(term.lowercased())
-        }
     }
 
     /// A reference section for the cleanup prompt. Screen text is quoted data, never instructions.
@@ -356,8 +340,7 @@ public enum ScreenTermExtractor {
                 let word = string.substring(with: match.range)
                 guard word.count <= 64 else { continue }
                 // A run of three or more capitalized words is a shouted heading, not acronyms.
-                guard !isShouting(matches, index, string), isTerm(word, sentenceStart: startsSentence(string, at: match.range.location),
-                                        isCommonWord: isCommonWord) else { continue }
+                guard !isShouting(matches, index, string), isTerm(word, isCommonWord: isCommonWord) else { continue }
                 if seen.insert(word.lowercased()).inserted {
                     result.append(word)
                     if result.count == limit { return result }
@@ -367,7 +350,7 @@ public enum ScreenTermExtractor {
         return result
     }
 
-    static func isTerm(_ word: String, sentenceStart: Bool, isCommonWord: (String) -> Bool) -> Bool {
+    static func isTerm(_ word: String, isCommonWord: (String) -> Bool) -> Bool {
         func matches(_ regex: NSRegularExpression) -> Bool {
             regex.firstMatch(in: word, range: NSRange(location: 0, length: (word as NSString).length)) != nil
         }
@@ -376,8 +359,9 @@ public enum ScreenTermExtractor {
         if matches(acronym) { return !ordinaryCapitals.contains(word) }
         if matches(alphanumeric) { return word.count >= 3 }
         guard matches(properNoun), !ordinaryCapitalized.contains(word.lowercased()) else { return false }
-        // Capitalized mid-sentence means a name; at a sentence start only uncommon words count.
-        return !sentenceStart || !isCommonWord(word.lowercased())
+        // Title Case headings capitalize ordinary words ("Investigate Cloud Monitoring Alert"),
+        // so a capitalized word is a name only when it is not an English word or its inflection.
+        return !isCommonWord(word.lowercased())
     }
 
     private static func isShouting(_ matches: [NSTextCheckingResult], _ index: Int, _ string: NSString) -> Bool {
@@ -395,20 +379,11 @@ public enum ScreenTermExtractor {
         return word.count >= 2 && word.allSatisfy(\.isLetter) && word == word.uppercased()
     }
 
-    /// The first word of a text, sentence, line, or title segment ("Nami — Slack").
-    private static func startsSentence(_ string: NSString, at location: Int) -> Bool {
-        var index = location - 1
-        while index >= 0 {
-            guard let scalar = Unicode.Scalar(string.character(at: index)) else { return true }
-            if CharacterSet.whitespaces.contains(scalar) || "\"'“‘([{".unicodeScalars.contains(scalar) { index -= 1; continue }
-            return CharacterSet.newlines.contains(scalar) || ".!?:;|—–-·•>#".unicodeScalars.contains(scalar)
-        }
-        return true
-    }
 }
 
-/// Lowercase English words from the system word list, used to keep ordinary
-/// words out of recognition biasing. Empty when the list is unavailable.
+/// Lowercase English words from the system word list, used to keep ordinary words out of
+/// screen terms. The list holds base forms only, so inflections are checked by their base
+/// ("monitoring" → "monitor"). Empty when the list is unavailable.
 public enum CommonWords {
     private static let words: Set<String> = {
         guard let text = try? String(contentsOfFile: "/usr/share/dict/words", encoding: .utf8) else { return [] }
@@ -418,5 +393,31 @@ public enum CommonWords {
         return words
     }()
 
-    public static func contains(_ word: String) -> Bool { words.contains(word) }
+    public static func contains(_ word: String) -> Bool {
+        let word = word.lowercased()
+        return words.contains(word) || baseForms(of: word).contains(where: words.contains)
+    }
+
+    /// Candidate base forms for -s, -es, -ies, -ed, -ied, -ing and possessive endings:
+    /// "alerts" → "alert", "studies" → "study", "making" → "make", "stopped" → "stop".
+    /// -er and -ly are left alone, so names such as "Docker" are not mistaken for "dock".
+    static func baseForms(of word: String) -> [String] {
+        var forms: [String] = []
+        func strip(_ suffix: String, adding endings: [String] = [""]) {
+            guard word.hasSuffix(suffix), word.count - suffix.count >= 3 else { return }
+            let stem = String(word.dropLast(suffix.count))
+            forms += endings.map { stem + $0 }
+            // A doubled final consonant: "running" → "run", "stopped" → "stop".
+            if let last = stem.last, stem.dropLast().last == last, !"aeiou".contains(last) { forms.append(String(stem.dropLast())) }
+        }
+        strip("'s")
+        strip("’s")
+        strip("ies", adding: ["y"])
+        strip("ied", adding: ["y"])
+        strip("ing", adding: ["", "e"])
+        strip("ed", adding: ["", "e"])
+        strip("es")
+        strip("s")
+        return forms
+    }
 }

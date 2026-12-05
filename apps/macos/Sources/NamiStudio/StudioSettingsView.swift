@@ -107,10 +107,10 @@ public struct StudioSettingsView: View {
                 } label: { Text(languages.first { $0.code == session.settings.language }?.name ?? session.settings.language) }
                     .preferenceMenu().accessibilityLabel("Transcription language")
             }
-            row("Screen context", subtitle: "Read the app and the text near your cursor when recording starts, to spell names and terms. Never reads password fields or password managers.") {
+            row("Screen context", subtitle: "With Groq text cleanup, read the app and the text near your cursor when recording starts, to spell names and terms. Never reads password fields or password managers.") {
                 Toggle("Screen context", isOn: $session.settings.screenContextEnabled)
                     .labelsHidden().toggleStyle(StudioToggleStyle())
-                    .help("Uses the Accessibility permission. Not saved in history; with Hybrid cleanup the context is sent to Groq with your text.")
+                    .help("Uses the Accessibility permission. Read only for Groq text cleanup and sent to Groq with your text; not saved in history.")
             }
             row("Quote highlighted text", subtitle: "Replace “this” or “that” with the text you highlight while recording.") {
                 Toggle("Quote highlighted text", isOn: $session.settings.quoteHighlights)

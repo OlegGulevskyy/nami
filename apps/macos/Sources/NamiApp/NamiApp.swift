@@ -54,7 +54,7 @@ struct NamiApp: App {
         if !args.contains("--snapshot") {
             _recordingIndicator = State(initialValue: RecordingIndicatorController(session: session))
             RecordingShortcuts.install(for: session)
-            // Hybrid cleanup is the default once a Groq key is saved, unless a mode was chosen.
+            // Groq text cleanup is the default once a Groq key is saved, unless a mode was chosen.
             session.applyCleanupDefault()
             session.prepareForRecording()
         }

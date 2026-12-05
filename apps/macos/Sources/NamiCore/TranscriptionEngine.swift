@@ -53,16 +53,12 @@ public protocol TranscriptionEngine: AnyObject {
     /// Live capture may decode during append. File imports keep the batch start path.
     func startLive(sessionID: UUID, language: String?, vocabulary: String, onPartial: (@Sendable (String) -> Void)?) async throws
     func append(_ chunk: AudioChunk, sessionID: UUID) async throws
-    /// Terms to favor acoustically in this session (vocabulary, saved corrections, words on
-    /// screen). Call after start and before finish; engines without biasing ignore them.
-    func setBiasTerms(_ terms: [VocabularyBiasTerm], sessionID: UUID) async
     func finish(sessionID: UUID) async throws -> String
     func cancel(sessionID: UUID) async
 }
 
 public extension TranscriptionEngine {
     func setPromptObserver(_ observer: ModelPromptObserver?) async {}
-    func setBiasTerms(_ terms: [VocabularyBiasTerm], sessionID: UUID) async {}
     func startLive(sessionID: UUID, language: String?, vocabulary: String, onPartial: (@Sendable (String) -> Void)?) async throws {
         try await start(sessionID: sessionID, language: language, vocabulary: vocabulary, onPartial: onPartial)
     }

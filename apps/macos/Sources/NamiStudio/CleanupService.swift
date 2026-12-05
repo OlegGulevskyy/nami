@@ -98,7 +98,7 @@ final class CleanupService {
         warmTask = Task { [weak self] in
             defer { self?.warming = false; self?.warmTask = nil }
             try? await processor.prepare()
-            // Hybrid cleanup has no model to load; open the connection instead.
+            // Groq cleanup has no model to load; open the connection instead.
             await (processor as? GroqTextProcessor)?.warm()
         }
     }
@@ -132,7 +132,7 @@ final class CleanupService {
         }
         let started = ContinuousClock.now
         var budget = min(30, max(0.05, timeout.isFinite ? timeout : 1))
-        // Hybrid enforces its own deadline, fallback model included; this is only a backstop.
+        // Groq cleanup enforces its own deadline, fallback model included; this is only a backstop.
         if selected == .groq { budget = GroqCleanupClient.seconds(GroqCleanupClient.totalTimeout) + 0.25 }
         guard let runner = runners[selected] else {
             return CleanupResult(id: request.id, provider: selected.rawValue, rawText: request.rawText, text: request.rawText,

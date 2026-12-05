@@ -10,9 +10,9 @@ public enum CleanupPrompt {
         ])
     }
 
-    /// The system and user messages for Hybrid cleanup: screen context, the user's vocabulary
+    /// The system and user messages for Groq cleanup: screen context, the user's vocabulary
     /// and saved corrections, then the transcript as a quoted string.
-    public static func hybridMessages(_ request: CleanupRequest) -> [ModelPromptMessage] {
+    public static func groqMessages(_ request: CleanupRequest) -> [ModelPromptMessage] {
         let text = request.memory.replacingVocabulary(in: request.rawText, language: request.language)
         var sections: [String] = []
         if let screen = request.screenContext?.promptSection(), !screen.isEmpty { sections.append(screen) }

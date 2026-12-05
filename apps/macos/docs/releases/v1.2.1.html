@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nami 1.2.1 release notes</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 48px auto; padding: 0 24px; max-width: 720px; font: 17px/1.65 system-ui, sans-serif; }
+    h1 { line-height: 1.2; } li { margin: 12px 0; } a { color: LinkText; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Nami 1.2.1</h1>
+    <p>Local Parakeet dictation is accurate again, and the Models page names its two choices plainly.</p>
+    <ul>
+      <li>Pastes Parakeet's transcript as it was recognized. In 1.2.0, a vocabulary boost rewrote ordinary phrases into vocabulary terms, for example "Excel and Sheets add-on" into "Autosheet MCP". Your vocabulary still fixes the capitals of words Parakeet heard.</li>
+      <li>Keeps everyday English words out of screen context, including forms such as "Monitoring", "deployed" and "alerts", so a window title like "Investigate Cloud Monitoring Alert" no longer adds terms.</li>
+      <li>Reads screen context only for Groq text cleanup, which uses it with your vocabulary and saved corrections to spell names and terms.</li>
+      <li>Renames the Models page choices: Speech to text is Local Parakeet or Cloud Groq, and Text cleanup is Off, Groq or Local Qwen.</li>
+    </ul>
+    <h2>Upgrading</h2>
+    <p>Your settings carry over: Hybrid cleanup is now called Groq, and On-device cleanup is Local Qwen. If you downloaded the 1.2.0 vocabulary boost model (about 100 MB), it is no longer used; you can delete <code>~/Library/Application Support/FluidAudio/Models/parakeet-ctc-110m-coreml</code>.</p>
+    <p>Requires an Apple Silicon Mac running macOS 14 or later.</p>
+    <p>Install through Nami → Check for Updates, or download the app from the <a href="https://github.com/OlegGulevskyy/nami/releases/tag/v1.2.1">GitHub release</a>.</p>
+  </main>
+</body>
+</html>

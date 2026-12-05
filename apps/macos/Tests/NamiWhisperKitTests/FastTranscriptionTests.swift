@@ -1,7 +1,6 @@
 import Foundation
 import Testing
 import NamiCore
-import FluidAudio
 @testable import NamiWhisperKit
 
 @Test func uncertainNamesUseAcousticVerificationInsteadOfTextReplacement() {
@@ -147,67 +146,42 @@ private actor PreviewDecodes {
     #expect(RecognitionReview.canonicalCase("nothing to change", vocabulary: "") == "nothing to change")
 }
 
-private actor RescoreCalls {
-    var terms: [[String]] = []
-    var languages: [String?] = []
-    func record(_ terms: [VocabularyBiasTerm]) { self.terms.append(terms.map(\.text)) }
-    func record(language: String?) { languages.append(language) }
+private actor DecodedLanguages {
+    var values: [String?] = []
+    func record(_ language: String?) { values.append(language) }
 }
 
-private func timings() -> [TokenTiming] {
-    [TokenTiming(token: "▁update", tokenId: 1, startTime: 0, endTime: 0.2, confidence: 0.9)]
-}
-
-@Test @MainActor func finalTranscriptIsRescoredWithTheSessionsBiasTermsThenCased() async throws {
-    let calls = RescoreCalls()
-    let engine = FastTranscriptionEngine(prepare: {}, decode: { _, language in
-        await calls.record(language: language)
-        return .init(text: "update claude md with post hog", words: [], confidence: 0.9, tokenTimings: timings())
-    }, rescore: { text, timings, audio, terms in
-        #expect(text == "update claude md with post hog" && !timings.isEmpty && audio == [0.1, 0.2])
-        await calls.record(terms)
-        return "update claude.md with posthog"
+// Nami 1.2.0 rescored this transcript with a CTC vocabulary boost, which turned
+// "Excel and Sheets add-on" into "Autosheet MCP". Parakeet's own words must come through.
+@Test @MainActor func parakeetTranscriptIsUsedAsRecognizedWithoutVocabularyRescoring() async throws {
+    let spoken = "I want you to create a Jira ticket for Excel and Sheets add-on because they are both separate monorepos."
+    let languages = DecodedLanguages()
+    let engine = FastTranscriptionEngine(prepare: {}, decode: { audio, language in
+        #expect(audio == [0.1, 0.2])
+        await languages.record(language)
+        return .init(text: spoken, words: [], confidence: 0.9)
     })
     try await engine.prepare()
     #expect(!engine.verifiesWithWhisper)
-
-    let id = UUID()
-    try await engine.start(sessionID: id, language: "en", vocabulary: "CLAUDE.md, PostHog", onPartial: nil)
-    await engine.setBiasTerms([.init(text: "Sarah")], sessionID: UUID())  // another session: ignored
-    await engine.setBiasTerms([.init(text: "CLAUDE.md"), .init(text: "PostHog", aliases: ["post hog"]), .init(text: "GPT-1234")],
-                              sessionID: id)
-    try await engine.append(.init(samples: [0.1, 0.2], timestamp: 0), sessionID: id)
-    #expect(try await engine.finish(sessionID: id) == "update CLAUDE.md with PostHog")
-
-    // Without session terms the vocabulary is the bias list; they never leak into the next session.
-    let next = UUID()
-    try await engine.start(sessionID: next, language: "en", vocabulary: "PostHog", onPartial: nil)
-    try await engine.append(.init(samples: [0.1, 0.2], timestamp: 0), sessionID: next)
-    #expect(try await engine.finish(sessionID: next) == "update claude.md with PostHog")
-
-    #expect(await calls.terms == [["CLAUDE.md", "PostHog", "GPT-1234"], ["PostHog"]])
+    for vocabulary in ["MCP, Autosheet MCP, Monitoring", "MCP\nAutosheet MCP\nSarah", ""] {
+        let id = UUID()
+        try await engine.start(sessionID: id, language: "en", vocabulary: vocabulary, onPartial: nil)
+        try await engine.append(.init(samples: [0.1, 0.2], timestamp: 0), sessionID: id)
+        #expect(try await engine.finish(sessionID: id) == spoken)
+    }
     // The configured language reaches Parakeet so it cannot drift into another script.
-    #expect(await calls.languages == ["en", "en"])
+    #expect(await languages.values == ["en", "en", "en"])
 }
 
-@Test @MainActor func rescoringIsSkippedWithoutTermsOrTokenTimings() async throws {
-    let calls = RescoreCalls()
-    let engine = FastTranscriptionEngine(prepare: {}, decode: { _, language in
-        await calls.record(language: language)
-        return .init(text: "ask claude", words: [], confidence: 0.9, tokenTimings: language == nil ? nil : timings())
-    }, rescore: { _, _, _, terms in
-        await calls.record(terms)
-        return "wrong"
+@Test @MainActor func vocabularyOnlyFixesTheCasingOfWordsParakeetAlreadyHeard() async throws {
+    let engine = FastTranscriptionEngine(prepare: {}, decode: { _, _ in
+        .init(text: "update claude.md with posthog and the sheets add-on", words: [], confidence: 0.9)
     })
     try await engine.prepare()
-    for (language, vocabulary) in [(String?.none, "Claude"), ("en", "")] {
-        let id = UUID()
-        try await engine.start(sessionID: id, language: language, vocabulary: vocabulary, onPartial: nil)
-        try await engine.append(.init(samples: [0.1], timestamp: 0), sessionID: id)
-        #expect(try await engine.finish(sessionID: id) == (vocabulary.isEmpty ? "ask claude" : "ask Claude"))
-    }
-    #expect(await calls.terms.isEmpty)
-    #expect(await calls.languages == [nil, "en"])
+    let id = UUID()
+    try await engine.start(sessionID: id, language: "en", vocabulary: "CLAUDE.md, PostHog, Autosheet MCP", onPartial: nil)
+    try await engine.append(.init(samples: [0.1], timestamp: 0), sessionID: id)
+    #expect(try await engine.finish(sessionID: id) == "update CLAUDE.md with PostHog and the sheets add-on")
 }
 
 @Test @MainActor func theAppsParakeetEngineRunsWithoutWhisperVerification() {

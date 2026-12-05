@@ -15,10 +15,12 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     public var cleanupEngine: CleanupEngine = .automatic
     public var cleanupTimeoutSeconds = 1.0
     public var cleanupUseMemory = true
-    /// Set once the user picks a cleanup mode. Until then Hybrid is the default whenever a Groq key is saved.
+    /// Set once the user picks a cleanup mode. Until then Groq cleanup is the default whenever a Groq key is saved.
     public var cleanupChosen = false
     /// Reads the frontmost app's title and text near the cursor at recording start, to spell terms.
     public var screenContextEnabled = true
+    /// Screen context only helps Groq cleanup; nothing is read for other modes.
+    public var readsScreenContext: Bool { screenContextEnabled && cleanupEnabled && cleanupEngine == .groq }
     public var audioDirectory = ""
     /// nil follows the system default; a UID pins Nami to a specific microphone.
     public var microphoneUID: String?

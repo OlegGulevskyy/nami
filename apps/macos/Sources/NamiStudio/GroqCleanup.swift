@@ -2,7 +2,7 @@ import Foundation
 import NamiCore
 import os
 
-/// Hybrid cleanup: on-device recognition, then Groq's fast chat model polishes the text
+/// Groq cleanup: after speech to text, Groq's fast chat model polishes the text
 /// with the screen context. Every failure keeps the on-device transcript, so cleanup can
 /// never drop a dictation or hold it longer than `totalTimeout`.
 struct GroqCleanupClient: Sendable {
@@ -222,7 +222,7 @@ struct GroqTextProcessor: TextProcessor {
         self.client = client
     }
 
-    static let missingKey = "Add your Groq API key in Settings → Models to use Hybrid cleanup. Original text kept."
+    static let missingKey = "Add your Groq API key in Settings → Models to use Groq cleanup. Original text kept."
 
     func prepare() async throws {
         guard await apiKey() != nil else { throw CleanupFailure.unavailable(Self.missingKey) }
@@ -243,14 +243,14 @@ struct GroqTextProcessor: TextProcessor {
     func process(_ request: CleanupRequest) async throws -> String {
         guard let key = await apiKey() else { throw CleanupFailure.unavailable(Self.missingKey) }
         guard request.rawText.utf8.count <= 16_000 else {
-            throw CleanupFailure.unavailable("This dictation is too long for Hybrid cleanup. Original text kept.")
+            throw CleanupFailure.unavailable("This dictation is too long for Groq cleanup. Original text kept.")
         }
-        let messages = CleanupPrompt.hybridMessages(request)
+        let messages = CleanupPrompt.groqMessages(request)
         // The prompt log is saved to disk; it keeps the app, title and terms but not text read from the app.
         var logged = request
         logged.screenContext = request.screenContext?.redactingText
         let record = ModelPromptRecord(requestID: request.id, provider: identifier,
-            messages: logged.screenContext == request.screenContext ? messages : CleanupPrompt.hybridMessages(logged),
+            messages: logged.screenContext == request.screenContext ? messages : CleanupPrompt.groqMessages(logged),
             details: "Groq · \(client.models.map(\.id).joined(separator: ", then ")) · temperature 0 · within \(GroqCleanupClient.seconds(client.totalTimeout)) s")
         await request.promptObserver?(record)
         let started = ContinuousClock.now

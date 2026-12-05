@@ -7,20 +7,14 @@ struct FastDecodedAudio: Sendable {
     let text: String
     let words: [Word]
     let confidence: Float
-    /// Kept for CTC vocabulary rescoring of the same audio.
-    var tokenTimings: [TokenTiming]? = nil
 }
 
-/// Rescores a transcript against CTC keyword evidence for the bias terms; nil keeps the text.
-typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming], _ audio: [Float],
-                                         _ terms: [VocabularyBiasTerm]) async -> String?
-
-/// Full-context fast recognition. The final transcript is rescored with FluidAudio's CTC
-/// keyword spotter for the session's bias terms (vocabulary, saved corrections and words
-/// on screen), so jargon is spelled right without a second recognizer. An optional
-/// verifier (Whisper) can re-check uncertain acronyms; the app runs without one because it
-/// adds seconds and reverted valid CTC fixes. No audio or partial text is committed
-/// before the complete utterance has been recognized.
+/// Full-context fast recognition. Parakeet's transcript is used as recognized: no keyword
+/// rescoring, because FluidAudio's CTC vocabulary boost replaced ordinary phrases with
+/// short vocabulary terms in real dictation (Nami 1.2.0). Vocabulary only fixes the case
+/// of exact matches here; cleanup uses it for spelling. An optional verifier (Whisper) can
+/// re-check uncertain acronyms; the app runs without one. No audio or partial text is
+/// committed before the complete utterance has been recognized.
 @MainActor public final class FastTranscriptionEngine: TranscriptionEngine {
     public let capabilities = EngineCapabilities(incrementalProcessing: true, requiresNetwork: false)
     public static var modelDirectory: URL {
@@ -28,8 +22,6 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
     }
     private let preparePrimary: @Sendable () async throws -> Void
     private let decodePrimary: @Sendable ([Float], String?) async throws -> FastDecodedAudio
-    private let rescore: VocabularyRescore?
-    private let warmRescore: (@Sendable ([VocabularyBiasTerm]) async -> Void)?
     private let verifier: (any TranscriptionEngine)?
     /// Whisper re-checks uncertain words only when a verifier is passed; the app passes none.
     var verifiesWithWhisper: Bool { verifier != nil }
@@ -37,8 +29,6 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
     private var buffer = AudioSessionBuffer()
     private var language: String?
     private var vocabulary = ""
-    /// nil until the session sets them; the vocabulary's terms are used then.
-    private var biasTerms: [VocabularyBiasTerm]?
     private var observer: ModelPromptObserver?
     private var inference: Task<String, Error>?
     private var activeID: UUID?
@@ -51,46 +41,21 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
     // A coalesced full-context preview every 300 ms; no unbounded decode queue.
     private let previewSamples = 4_800
 
-    /// - Parameter vocabularyBoost: rescore with FluidAudio's CTC model when it is installed.
-    public convenience init(modelFolder: String = FastTranscriptionEngine.modelDirectory.path, verifier: (any TranscriptionEngine)? = nil,
-                            vocabularyBoost: Bool = true) {
-        let runtime = ParakeetRuntime(folder: URL(fileURLWithPath: modelFolder), boostFolder: vocabularyBoost ? Self.boostDirectory : nil)
-        var rescore: VocabularyRescore?
-        var warm: (@Sendable ([VocabularyBiasTerm]) async -> Void)?
-        if vocabularyBoost {
-            rescore = { text, timings, audio, terms in
-                await runtime.rescore(text: text, timings: timings, audio: audio, terms: terms)
-            }
-            warm = { terms in await runtime.warmBoost(terms) }
-        }
+    public convenience init(modelFolder: String = FastTranscriptionEngine.modelDirectory.path, verifier: (any TranscriptionEngine)? = nil) {
+        let runtime = ParakeetRuntime(folder: URL(fileURLWithPath: modelFolder))
         self.init(verifier: verifier, prepare: { try await runtime.prepare() }, decode: { audio, language in
             try await runtime.decode(audio, language: language)
-        }, rescore: rescore, warmRescore: warm)
+        })
     }
 
     init(verifier: (any TranscriptionEngine)? = nil, prepare: @escaping @Sendable () async throws -> Void,
-         decode: @escaping @Sendable ([Float], String?) async throws -> FastDecodedAudio,
-         rescore: VocabularyRescore? = nil, warmRescore: (@Sendable ([VocabularyBiasTerm]) async -> Void)? = nil) {
+         decode: @escaping @Sendable ([Float], String?) async throws -> FastDecodedAudio) {
         self.verifier = verifier; self.preparePrimary = prepare; self.decodePrimary = decode
-        self.rescore = rescore; self.warmRescore = warmRescore
     }
 
     public static var installed: Bool { AsrModels.modelsExist(at: modelDirectory, version: .ultra) }
-    /// FluidAudio's own cache, which its CTC tokenizer reads from.
-    public static var boostDirectory: URL { CtcModels.defaultCacheDirectory(for: .ctc110m) }
-    /// The CTC keyword spotter (about 100 MB) that spells vocabulary and on-screen terms.
-    public static var vocabularyBoostInstalled: Bool {
-        CtcModels.modelsExist(at: boostDirectory)
-            && FileManager.default.fileExists(atPath: boostDirectory.appendingPathComponent("tokenizer.json").path)
-    }
-    /// The explicit Download action: Parakeet and the CTC vocabulary booster.
     public static func download() async throws {
         _ = try await AsrModels.download(to: modelDirectory, version: .ultra)
-        try await downloadVocabularyBoost()
-    }
-    public static func downloadVocabularyBoost() async throws {
-        guard !vocabularyBoostInstalled else { return }
-        _ = try await CtcModels.download(to: boostDirectory, variant: .ctc110m)
     }
 
     public func setPromptObserver(_ observer: ModelPromptObserver?) async {
@@ -115,14 +80,7 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
         try buffer.start(sessionID)
         activeID = sessionID
         live = false; liveAudio = []; latest = nil; partialFailed = false
-        self.language = language; self.vocabulary = vocabulary; biasTerms = nil
-    }
-
-    public func setBiasTerms(_ terms: [VocabularyBiasTerm], sessionID: UUID) async {
-        guard activeID == sessionID else { return }
-        biasTerms = terms
-        // Build the boosting session while the user is still speaking, so Stop doesn't wait for it.
-        if let warmRescore, !terms.isEmpty { Task { await warmRescore(terms) } }
+        self.language = language; self.vocabulary = vocabulary
     }
 
     public func startLive(sessionID: UUID, language: String?, vocabulary: String, onPartial: (@Sendable (String) -> Void)?) async throws {
@@ -161,8 +119,7 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
         // run. Keep its preview usable for overlapping cleanup while the final
         // full-audio decode verifies it, instead of throwing that work away.
         let partialWorker = self.partialWorker
-        let terms = biasTerms ?? VocabularyBias.terms(vocabulary: vocabulary)
-        let work = Task { [decodePrimary, rescore, language, vocabulary, verifier, observer] in
+        let work = Task { [decodePrimary, language, vocabulary, verifier, observer] in
             await partialWorker?.value
             try Task.checkCancellation()
             let text: String
@@ -171,14 +128,12 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
                 try await verifier.append(AudioChunk(samples: audio, timestamp: 0), sessionID: sessionID)
                 text = try await verifier.finish(sessionID: sessionID)
             } else {
-                let boosting = rescore != nil && !terms.isEmpty
                 let record = ModelPromptRecord(requestID: sessionID, provider: "Parakeet Ultra",
                     messages: [.init(role: "vocabulary", content: vocabulary)],
-                    details: (verifier == nil ? "Complete utterance · on-device" : "Complete utterance · on-device · uncertain vocabulary and acronyms checked with Whisper")
-                        + (boosting ? " · CTC vocabulary boost for \(terms.count) terms" : ""))
+                    details: verifier == nil ? "Complete utterance · on-device" : "Complete utterance · on-device · uncertain vocabulary and acronyms checked with Whisper")
                 await observer?(record)
                 let start = ContinuousClock.now
-                var result: FastDecodedAudio
+                let result: FastDecodedAudio
                 do {
                     if let latest = self.latest, latest.count == audio.count { result = latest.result }
                     else { result = try await decodePrimary(audio, language) }
@@ -188,20 +143,9 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
                     throw error
                 }
                 try Task.checkCancellation()
-                var boostDetail = ""
-                if let rescore, boosting, let timings = result.tokenTimings, !timings.isEmpty {
-                    let boostStart = ContinuousClock.now
-                    if let boosted = await rescore(result.text, timings, audio, terms), boosted != result.text {
-                        boostDetail = String(format: " · vocabulary boost changed the text in %.0f ms", boostStart.secondsElapsed * 1_000)
-                        result = FastDecodedAudio(text: boosted, words: result.words, confidence: result.confidence, tokenTimings: timings)
-                    } else {
-                        boostDetail = String(format: " · vocabulary boost checked in %.0f ms", boostStart.secondsElapsed * 1_000)
-                    }
-                    try Task.checkCancellation()
-                }
                 let review = RecognitionReview.reason(for: result, vocabulary: vocabulary)
                 await observer?(record.responding(.init(output: result.text, seconds: start.secondsElapsed,
-                    details: (verifier == nil ? "Full utterance recognized" : (review.map { "Whisper verification: " + $0 } ?? "Full utterance recognized")) + boostDetail)))
+                    details: verifier == nil ? "Full utterance recognized" : (review.map { "Whisper verification: " + $0 } ?? "Full utterance recognized"))))
                 if review != nil, let verifier {
                     try await verifier.start(sessionID: sessionID, language: language, vocabulary: vocabulary, onPartial: nil)
                     try await verifier.append(AudioChunk(samples: audio, timestamp: 0), sessionID: sessionID)
@@ -212,7 +156,7 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
             return text
         }
         inference = work
-        defer { inference = nil; activeID = nil; liveAudio = []; latest = nil; partial = nil; biasTerms = nil }
+        defer { inference = nil; activeID = nil; liveAudio = []; latest = nil; partial = nil }
         do {
             let text = try await withTaskCancellationHandler { try await work.value } onCancel: {
                 partialWorker?.cancel(); work.cancel()
@@ -243,34 +187,16 @@ typealias VocabularyRescore = @Sendable (_ text: String, _ timings: [TokenTiming
 
 private actor ParakeetRuntime {
     let folder: URL
-    /// Where the CTC keyword spotter lives; nil disables vocabulary boosting.
-    let boostFolder: URL?
     private var manager: AsrManager?
-    private var ctcModels: CtcModels?
-    /// Boosting sessions by term list. Building one tokenizes the terms, so it starts
-    /// as soon as the terms are known and finish reuses the result.
-    private var boosts: [String: Task<VocabularyBoostingSession?, Never>] = [:]
-    private var boostOrder: [String] = []
-    /// Proven on real dictation: catches mishearings of listed terms without rewriting other words.
-    static let minimumSimilarity: Float = 0.8
-
-    init(folder: URL, boostFolder: URL?) { self.folder = folder; self.boostFolder = boostFolder }
-
+    init(folder: URL) { self.folder = folder }
     func prepare() async throws {
-        if manager == nil {
-            // loadLocal never downloads, even for absent/corrupt components.
-            let models = try AsrModels.loadLocal(from: folder, version: .ultra)
-            let manager = AsrManager()
-            try await manager.loadModels(models)
-            self.manager = manager
-        }
-        // Optional: dictation works without it. loadDirect reads the folder and never downloads.
-        if ctcModels == nil, let boostFolder, CtcModels.modelsExist(at: boostFolder),
-           FileManager.default.fileExists(atPath: boostFolder.appendingPathComponent("tokenizer.json").path) {
-            ctcModels = try? await CtcModels.loadDirect(from: boostFolder, variant: .ctc110m)
-        }
+        guard manager == nil else { return }
+        // loadLocal never downloads, even for absent/corrupt components.
+        let models = try AsrModels.loadLocal(from: folder, version: .ultra)
+        let manager = AsrManager()
+        try await manager.loadModels(models)
+        self.manager = manager
     }
-
     func decode(_ audio: [Float], language: String?) async throws -> FastDecodedAudio {
         guard let manager else { throw EngineError.notPrepared }
         try Task.checkCancellation()
@@ -291,30 +217,6 @@ private actor ParakeetRuntime {
             if piece.contains(where: \.isLetter) { confidence = min(confidence, token.confidence) }
         }
         flush()
-        return FastDecodedAudio(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines), words: words,
-                                confidence: result.confidence, tokenTimings: result.tokenTimings)
-    }
-
-    func warmBoost(_ terms: [VocabularyBiasTerm]) async { _ = await boost(for: terms) }
-
-    func rescore(text: String, timings: [TokenTiming], audio: [Float], terms: [VocabularyBiasTerm]) async -> String? {
-        guard let session = await boost(for: terms) else { return nil }
-        guard let output = await session.rescore(text: text, tokenTimings: timings, audioSamples: audio), output.wasModified else { return nil }
-        return output.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func boost(for terms: [VocabularyBiasTerm]) async -> VocabularyBoostingSession? {
-        guard let ctcModels, !terms.isEmpty else { return nil }
-        let key = terms.map { ([$0.text] + $0.aliases).joined(separator: "\u{1F}") }.joined(separator: "\u{1E}")
-        if let task = boosts[key] { return await task.value }
-        let vocabulary = CustomVocabularyContext(
-            terms: terms.map { CustomVocabularyTerm(text: $0.text, aliases: $0.aliases.isEmpty ? nil : $0.aliases) },
-            minSimilarity: Self.minimumSimilarity)
-        let task = Task { try? await VocabularyBoostingSession(vocabulary: vocabulary, ctcModels: ctcModels) }
-        boosts[key] = task
-        boostOrder.append(key)
-        // The vocabulary rarely changes; screen terms do. Keep a few recent lists.
-        if boostOrder.count > 4 { boosts[boostOrder.removeFirst()] = nil }
-        return await task.value
+        return FastDecodedAudio(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines), words: words, confidence: result.confidence)
     }
 }

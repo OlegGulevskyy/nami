@@ -2,7 +2,7 @@ import Foundation
 
 public enum CleanupEngine: String, Codable, CaseIterable, Sendable, Identifiable {
     case automatic, qwen, qwen17, qwen4, server, vocabulary
-    /// On-device recognition, then Groq's fast cloud model with screen context.
+    /// Groq's fast cloud model with screen context, after either speech to text choice.
     case groq
     public var id: String { rawValue }
     public var title: String {
@@ -13,7 +13,7 @@ public enum CleanupEngine: String, Codable, CaseIterable, Sendable, Identifiable
         case .qwen4: "Qwen 3 · 4B Instruct"
         case .server: "Nami server"
         case .vocabulary: "Vocabulary only"
-        case .groq: "Hybrid · Groq"
+        case .groq: "Groq"
         }
     }
     public static func title(for provider: String) -> String {
