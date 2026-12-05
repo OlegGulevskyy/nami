@@ -11,8 +11,8 @@ public enum PromptField: String, CaseIterable, Codable, Sendable, Identifiable {
         case .example: "Saved correction · example template"
         case .editsHeading: "Saved correction · instructions heading"
         case .savedEdit: "Saved correction · wording template"
-        case .hybridSystem: "Hybrid · system prompt"
-        case .hybridUser: "Hybrid · user template"
+        case .hybridSystem: "Groq cleanup · system prompt"
+        case .hybridUser: "Groq cleanup · user template"
         }
     }
     public var variables: [String] {

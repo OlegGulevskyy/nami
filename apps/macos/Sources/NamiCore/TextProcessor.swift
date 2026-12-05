@@ -7,7 +7,7 @@ public struct CleanupRequest: Sendable {
     public var memory: CleanupMemory
     public var prompts = PromptConfiguration()
     public var promptObserver: ModelPromptObserver?
-    /// What was on screen when the recording started; only Hybrid cleanup uses it.
+    /// What was on screen when the recording started; only Groq cleanup uses it.
     public var screenContext: ScreenContext?
     /// Settings → Vocabulary terms, as preferred spellings.
     public var vocabulary: [String] = []

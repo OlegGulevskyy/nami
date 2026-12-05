@@ -186,7 +186,7 @@ private final class Counter: @unchecked Sendable {
 
 // MARK: - Cleanup service
 
-@Test @MainActor func hybridCleanupKeepsTheOnDeviceTextWhenGroqFailsOrIsSlow() async throws {
+@Test @MainActor func groqCleanupKeepsTheRecognizedTextWhenGroqFailsOrIsSlow() async throws {
     let original = "ship it on monday"
     func run(_ groq: ScriptedGroq, key: String? = "test-key", total: Duration = .milliseconds(400)) async throws -> CleanupResult {
         let processor = GroqTextProcessor(apiKey: { key }, client: client(groq, total: total, primary: .milliseconds(150)))
@@ -225,14 +225,14 @@ private final class Counter: @unchecked Sendable {
     #expect(noKey.requests.isEmpty)
 }
 
-@Test func hybridPromptCarriesScreenContextVocabularyAndCorrections() throws {
+@Test func groqPromptCarriesScreenContextVocabularyAndCorrections() throws {
     var memory = CleanupMemory()
     memory.vocabulary = [.init(heard: "post hog", replacement: "PostHog"), .init(heard: "name me", replacement: "Nami", language: "fr")]
     var request = CleanupRequest(rawText: "ask sarah about post hog", language: "en", memory: memory)
     request.vocabulary = ["Nami", "CLAUDE.md"]
     request.screenContext = ScreenContext(appName: "Slack", bundleID: "com.tinyspeck.slackmacgap", windowTitle: "#nami-dev",
                                           nearbyText: "Sarah: did the PostHog export land?", terms: ["Sarah", "PostHog"])
-    let prompt = CleanupPrompt.hybridMessages(request)
+    let prompt = CleanupPrompt.groqMessages(request)
     #expect(prompt.map(\.role) == ["system", "user"])
     let system = prompt[0].content, user = prompt[1].content
     for rule in ["filler", "corrects themselves", "negation", "uncertainty", "feedbit", "never answer", "plain text"] {
@@ -246,7 +246,7 @@ private final class Counter: @unchecked Sendable {
     // Saved corrections are already applied; the transcript is quoted as data.
     #expect(user.hasSuffix(#"Transcript to edit:"# + "\n" + #""ask sarah about PostHog""#))
 
-    let bare = CleanupPrompt.hybridMessages(CleanupRequest(rawText: "hello"))[1].content
+    let bare = CleanupPrompt.groqMessages(CleanupRequest(rawText: "hello"))[1].content
     #expect(bare == "Transcript to edit:\n\"hello\"")
 }
 
@@ -266,19 +266,14 @@ private final class Counter: @unchecked Sendable {
     func stop() { continuation?.finish(); continuation = nil }
 }
 
-/// Records the bias terms the session sends for each recording.
-@MainActor private final class BiasSpyEngine: TranscriptionEngine {
+/// Returns a fixed transcript and records the vocabulary each recording starts with.
+@MainActor private final class ScriptedEngine: TranscriptionEngine {
     let capabilities = EngineCapabilities(incrementalProcessing: false, requiresNetwork: false)
     var transcript = "update claude md for post hog"
-    var biasTerms: [[String]] = []
-    private var current: UUID?
+    var vocabularies: [String] = []
     func prepare() async throws {}
     func start(sessionID: UUID, language: String?, vocabulary: String, onPartial: (@Sendable (String) -> Void)?) async throws {
-        current = sessionID
-    }
-    func setBiasTerms(_ terms: [VocabularyBiasTerm], sessionID: UUID) async {
-        #expect(sessionID == current)
-        biasTerms.append(terms.map(\.text))
+        vocabularies.append(vocabulary)
     }
     func append(_ chunk: AudioChunk, sessionID: UUID) async throws {}
     func finish(sessionID: UUID) async throws -> String { transcript }
@@ -303,7 +298,7 @@ private func temporaryProject() throws -> URL {
     try #require(condition())
 }
 
-@Test @MainActor func hybridIsTheDefaultWhileAGroqKeyIsSavedUntilTheUserChooses() throws {
+@Test @MainActor func groqCleanupIsTheDefaultWhileAGroqKeyIsSavedUntilTheUserChooses() throws {
     let project = try temporaryProject(); defer { try? FileManager.default.removeItem(at: project) }
     var keys: [DictationProvider: String] = [:]
     let store = DictationAPIKeyStore(load: { keys[$0] }, save: { keys[$0] = $1 })
@@ -313,17 +308,17 @@ private func temporaryProject() throws -> URL {
     session.applyCleanupDefault()
     #expect(session.cleanupMode == .off)
     try session.saveDictationKey(" gsk-test ", provider: .groq)
-    #expect(session.cleanupMode == .hybrid && session.settings.cleanupEngine == .groq && !session.settings.cleanupChosen)
+    #expect(session.cleanupMode == .groq && session.settings.cleanupEngine == .groq && !session.settings.cleanupChosen)
     try session.saveDictationKey("", provider: .groq)
     #expect(session.cleanupMode == .off)
     try session.saveDictationKey("gsk-test", provider: .groq)
-    #expect(session.cleanupMode == .hybrid)
+    #expect(session.cleanupMode == .groq)
     // An explicit choice sticks, whatever happens to the key.
-    session.setCleanupMode(.local)
-    #expect(session.cleanupMode == .local && session.settings.cleanupEngine == .qwen4 && session.settings.cleanupChosen)
+    session.setCleanupMode(.localQwen)
+    #expect(session.cleanupMode == .localQwen && session.settings.cleanupEngine == .qwen4 && session.settings.cleanupChosen)
     try session.saveDictationKey("gsk-other", provider: .groq)
     session.applyCleanupDefault()
-    #expect(session.cleanupMode == .local)
+    #expect(session.cleanupMode == .localQwen)
     session.setCleanupMode(.off)
     session.applyCleanupDefault()
     #expect(session.cleanupMode == .off)
@@ -331,7 +326,7 @@ private func temporaryProject() throws -> URL {
     #expect(!persisted.contains("gsk-"))
     #expect(try StudioSettings.load(project: project).cleanupChosen)
 
-    // Someone who already used on-device cleanup keeps it when a Groq key appears.
+    // Someone who already used Local Qwen cleanup keeps it when a Groq key appears.
     let earlier = try temporaryProject(); defer { try? FileManager.default.removeItem(at: earlier) }
     let local = StudioSession(project: earlier, historyDirectory: earlier.appendingPathComponent("history"),
         pastePreparer: { { _, _ in .targetUnavailable } }, dictationKeyStore: store,
@@ -339,13 +334,13 @@ private func temporaryProject() throws -> URL {
     local.settings.cleanupEnabled = true
     local.settings.cleanupEngine = .qwen
     local.applyCleanupDefault()
-    #expect(local.cleanupMode == .local && local.settings.cleanupEngine == .qwen)
+    #expect(local.cleanupMode == .localQwen && local.settings.cleanupEngine == .qwen)
     #expect(local.settings.screenContextEnabled)
 }
 
-@Test @MainActor func liveDictationSendsScreenTermsToRecognitionAndCleanupAndKeepsTextWhenGroqFails() async throws {
+@Test @MainActor func screenContextReachesOnlyGroqCleanupAndTheRecognizedTextSurvivesGroqFailures() async throws {
     let project = try temporaryProject(); defer { try? FileManager.default.removeItem(at: project) }
-    let engine = BiasSpyEngine(), capture = Capture()
+    let engine = ScriptedEngine(), capture = Capture()
     let groq = ScriptedGroq { _, attempt in attempt == 0 ? answer("Update CLAUDE.md for PostHog.") : http(503) }
     let captures = Counter()
     var pasted: [String] = []
@@ -361,7 +356,7 @@ private func temporaryProject() throws -> URL {
         captureBuilder: { _ in capture }, clipboardWriter: { _ in true })
     session.settings.vocabulary = "Nami"
     session.settings.language = "en"
-    session.setCleanupMode(.hybrid)
+    session.setCleanupMode(.groq)
 
     func dictate() async throws {
         session.startRecording()
@@ -376,7 +371,8 @@ private func temporaryProject() throws -> URL {
     #expect(captures.value == 1)
     // The connection to Groq opened while the user spoke.
     try await eventually { groq.warms == 1 }
-    #expect(engine.biasTerms == [["Nami", "CLAUDE.md", "GPT-1234", "PostHog"]])
+    // Recognition gets the vocabulary as typed, never screen terms.
+    #expect(engine.vocabularies == ["Nami"])
     let first = try #require(groq.requests.first)
     let user = try userMessage(first)
     #expect(user.contains("- App: Slack (chat)") && user.contains("can you check CLAUDE.md before GPT-1234"))
@@ -385,17 +381,53 @@ private func temporaryProject() throws -> URL {
     #expect(session.runs.first?.cleanupResult?.outcome == .cleaned)
     #expect(session.runs.first?.rawTranscript == engine.transcript)
 
-    // Groq down: the on-device text is pasted, once.
+    // Groq down: the recognized text is pasted, once.
     try await dictate()
     #expect(pasted == ["Update CLAUDE.md for PostHog.", engine.transcript])
     #expect(session.runs.first?.cleanupResult?.outcome == .failed)
     #expect(session.runs.first?.transcript == engine.transcript)
 
-    // Screen context off: nothing is read and recognition gets the vocabulary only.
+    // Screen context off: nothing is read and Groq gets no screen section.
     session.settings.screenContextEnabled = false
     try await dictate()
     #expect(captures.value == 2)
-    #expect(engine.biasTerms.last == ["Nami"])
     let last = try #require(groq.requests.last)
     #expect(try userMessage(last).contains("Screen context") == false)
+
+    // Cleanup off: the screen is not read even with screen context on, and the
+    // recognized text is pasted as is.
+    session.settings.screenContextEnabled = true
+    session.setCleanupMode(.off)
+    let sent = groq.requests.count
+    try await dictate()
+    #expect(captures.value == 2 && groq.requests.count == sent)
+    #expect(pasted.last == engine.transcript)
+    #expect(engine.vocabularies == ["Nami", "Nami", "Nami", "Nami"])
+}
+
+@Test func screenIsReadOnlyForGroqCleanup() {
+    var settings = StudioSettings()
+    settings.screenContextEnabled = true
+    for (enabled, engine, reads) in [(true, CleanupEngine.groq, true), (true, .qwen4, false), (true, .qwen, false),
+                                     (false, .groq, false)] {
+        settings.cleanupEnabled = enabled
+        settings.cleanupEngine = engine
+        #expect(settings.readsScreenContext == reads, "\(enabled) \(engine)")
+    }
+    settings.cleanupEnabled = true
+    settings.cleanupEngine = .groq
+    settings.screenContextEnabled = false
+    #expect(!settings.readsScreenContext)
+}
+
+@Test func modelsPagePickersUseDistinctPlainNames() {
+    let speech = SpeechToText.allCases.map(\.title), cleanup = StudioSession.CleanupMode.allCases.map(\.title)
+    #expect(speech == ["Local Parakeet", "Cloud Groq"])
+    #expect(cleanup == ["Off", "Groq", "Local Qwen"])
+    #expect(Set(speech).isDisjoint(with: cleanup))
+    for title in speech + cleanup {
+        #expect(!title.localizedCaseInsensitiveContains("on-device") && !title.localizedCaseInsensitiveContains("hybrid"))
+    }
+    #expect(SpeechToText.localParakeet.engineID == "fast")
+    #expect(SpeechToText.cloudGroq.engineID == DictationProvider.groq.engineID)
 }
