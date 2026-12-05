@@ -279,9 +279,9 @@ and Mac reboots. Packaged development builds use the project's `nami.json`;
 distributed builds use `~/Library/Application Support/Nami/nami.json`.
 Vocabulary applies to the next normal recording or audio import without reloading
 the model. Keep the list short: WhisperKit limits its prompt context and retains the
-end of long lists. With Parakeet, the vocabulary boost spells these terms and casing
-uses them exactly as written; Hybrid cleanup also sends them to Groq as preferred
-spellings. These are recognition hints, not guaranteed spellings. Clear the field to disable hints. Playground
+end of long lists. With Parakeet, words it already recognized take the casing you
+wrote (`posthog` → `PostHog`); Groq text cleanup also sends the list to Groq as
+preferred spellings. These are recognition hints, not guaranteed spellings. Clear the field to disable hints. Playground
 comparisons use their own hint in **Playground → Prompts**, empty by default.
 CLI benchmarks keep their unprompted baseline.
 
@@ -364,50 +364,53 @@ NAMI_TEST_STREAM_REPORT="/tmp/nami-streaming-replay.json" \
 The report measures warm batch decode versus time from the last replayed audio buffer
 to the final live transcript. It excludes history writes, text cleanup, and pasting.
 
-**Fast local dictation:** in Models, download **Parakeet Ultra** and choose **Use
-for dictation**. The selected language is passed to Parakeet, so it does not drift
+**Speech to text** (**Models**): **Local Parakeet** runs on this Mac after a one-time
+download (about 630 MB); **Cloud Groq** sends the audio to Groq with your API key.
+**Text cleanup** below is a separate step. The selected language is passed to Parakeet, so it does not drift
 into another script. Parakeet supports 25 European languages; an explicitly selected
 language outside that set uses Whisper. Automatic language detection on this path is
 limited to Parakeet's languages. Choose Whisper for other languages. Whisper
 verification is off: it added seconds after Stop and reverted valid vocabulary fixes.
 
-**Vocabulary boost:** Models offers FluidAudio's Parakeet CTC 110M keyword model
-(about 100 MB, saved in `~/Library/Application Support/FluidAudio/Models/parakeet-ctc-110m-coreml`;
-nothing downloads until you click **Download**). With it installed, Nami rescores each
-final Parakeet transcript against the session's terms at similarity 0.8: your
-vocabulary, saved corrections (the phrase heard is an alias of its replacement) and
-distinctive terms on screen. The boosting session is built while you speak. Vocabulary
-casing then applies the longest matching term first, so `Claude` never rewrites
-`CLAUDE.md`, and a term never changes part of a longer word or file name.
+**Parakeet output is used as recognized.** Nami 1.2.0 rescored Parakeet transcripts
+with FluidAudio's CTC keyword model; in real dictation it replaced ordinary phrases
+with short vocabulary terms, so 1.2.1 removed it. Vocabulary only fixes casing of
+words Parakeet heard, longest term first, so `Claude` never rewrites `CLAUDE.md`, and
+a term never changes part of a longer word or file name. Spelling names and terms
+from the vocabulary, saved corrections and the screen is left to Groq text cleanup.
+A previously downloaded CTC model in
+`~/Library/Application Support/FluidAudio/Models/parakeet-ctc-110m-coreml` is no
+longer used and can be deleted.
 
-**Screen context** (on by default, **Settings → General → Transcription**): when a
-dictation starts, Nami reads the frontmost app through the Accessibility permission it
-already uses for pasting: app name and a coarse category (code, chat, email, browser,
+**Screen context** (on by default, **Settings → General → Transcription**): with Groq
+text cleanup, when a dictation starts, Nami reads the frontmost app through the
+Accessibility permission it already uses for pasting: app name and a coarse category (code, chat, email, browser,
 docs), the window title, the website's host in browsers, and up to 700 characters
 around the cursor plus up to 400 selected characters. Reading runs while the
 microphone opens and gives up after 150 ms, so it never adds time after Stop. Password
 managers (1Password, Bitwarden, Keychain Access, Passwords, KeePassXC and others,
 including their web vaults) are never inspected, and secure text fields are never read.
-Names, code identifiers, file names, acronyms and ticket keys found there go to the
-vocabulary boost (ordinary dictionary words excluded) and to Hybrid cleanup. The
-context is used for that recording only and is not saved in history. With Hybrid
-cleanup it is sent to Groq with the transcript; the local prompt log keeps the app,
-window title and terms, but replaces text read from the app with its length. Imports
-and retries do not read the screen.
+Names, code identifiers, file names, acronyms and ticket keys found there are listed
+for Groq cleanup. English words and their inflections are left out even when Title
+Case capitalizes them (`Investigate Cloud Monitoring Alert` gives no terms). The
+context is used for that recording only and is not saved in history. It is sent to
+Groq with the transcript; the local prompt log keeps the app, window title and terms,
+but replaces text read from the app with its length. With cleanup off or Local Qwen,
+and for imports and retries, the screen is not read.
 
-**Cleanup** (**Models → Cleanup**): **Off**, **Hybrid** or **On-device**.
+**Text cleanup** (**Models**): **Off**, **Groq** or **Local Qwen**.
 
-- **Hybrid** recognizes speech on this Mac, then sends the transcript to Groq's
+- **Groq** sends the recognized transcript to Groq's
   `qwen/qwen3.8-27b` (temperature 0, reasoning off) with the screen context, your
   vocabulary and saved corrections. It uses the Groq API key from **Settings → Models**,
   stored in Keychain. After HTTP 404, 429 or 5xx, a timeout or an empty answer, it retries
   once with `openai/gpt-oss-120b`. The whole cleanup is capped at 2.5 seconds. On any
-  error, a missing connection or a timeout, Nami pastes the on-device transcript, so a
+  error, a missing connection or a timeout, Nami pastes the recognized transcript, so a
   dictation is never dropped. The connection opens while you speak (a free model listing
   at most every 20 seconds), so cleanup usually adds about a quarter of a second. Groq
-  bills usage to your account. Hybrid becomes the default when a Groq key is saved, until
-  you pick a mode; an existing on-device choice is kept.
-- **On-device** uses Qwen 3 4B. Nothing leaves your Mac.
+  bills usage to your account. Groq becomes the default when a Groq key is saved, until
+  you pick a mode; an existing Local Qwen choice is kept.
+- **Local Qwen** uses Qwen 3 4B. Nothing leaves your Mac.
 
 With Qwen 1.7B or **Qwen 3 · 4B Instruct** cleanup, thinking disabled and
 temperature **0**, Nami can prepare
