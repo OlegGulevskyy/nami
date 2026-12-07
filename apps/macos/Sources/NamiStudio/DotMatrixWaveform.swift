@@ -121,7 +121,7 @@ extension DotMatrixWaveform.State {
 }
 
 /// Every dot is a layer made once per size; each frame only sets the opacity of the dots that change.
-final class DotMatrixView: NSView {
+final class DotMatrixView: PausableAnimationView {
     enum Mode: Equatable { case idle, listening, thinking }
     /// White glowing dots for the dark indicator, or black or white to match the window's appearance.
     enum Palette: Equatable, Sendable { case onDark, adaptive }
@@ -137,21 +137,6 @@ final class DotMatrixView: NSView {
     var palette = Palette.onDark {
         didSet { if palette != oldValue { applyPalette() } }
     }
-    /// Stops while another app is active, for views that only matter in Nami's own window.
-    var pausesWhenInactive = false {
-        didSet {
-            guard pausesWhenInactive != oldValue else { return }
-            for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-                if pausesWhenInactive {
-                    NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged), name: name, object: nil)
-                } else {
-                    NotificationCenter.default.removeObserver(self, name: name, object: nil)
-                }
-            }
-            updateLink()
-        }
-    }
-
     let rows: Int
     let dot: CGFloat
     let gap: CGFloat
@@ -166,7 +151,6 @@ final class DotMatrixView: NSView {
     private var glowSteps: [UInt8] = []
     private var columns = 0
     private var builtSize = CGSize.zero
-    private var link: CADisplayLink?
     private var clock = WaveClock()
     /// Rest (0) to awake (1).
     private var energy = 0.0
@@ -223,63 +207,25 @@ final class DotMatrixView: NSView {
         if palette == .adaptive { applyPalette() }
     }
 
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        if let window { NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window) }
-    }
-
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window {
-            NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged),
-                                                   name: NSWindow.didChangeOcclusionStateNotification, object: window)
-            applyPalette()
-        }
-        updateLink()
+        if window != nil { applyPalette() }
     }
 
-    override func viewDidHide() {
-        super.viewDidHide()
-        updateLink()
-    }
+    override var canAnimate: Bool { columns > 1 }
 
-    override func viewDidUnhide() {
-        super.viewDidUnhide()
-        updateLink()
-    }
-
-    @objc private func visibilityChanged() { updateLink() }
-
-    /// Runs only while it can be seen: an ordered-out indicator or a covered window costs nothing.
-    func updateLink() {
-        let visible = window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false
-        let active = !pausesWhenInactive || NSApp?.isActive == true
-        if visible && active && !isHiddenOrHasHiddenAncestor && columns > 1 { start() } else { stop() }
-    }
-
-    func start() {
-        if let link {
-            link.preferredFrameRateRange = frameRate
-            return
-        }
+    override func willStartAnimating() {
         // Nobody saw the changes while it was stopped.
         settle()
         clock = WaveClock()
         lastRender = nil
         render()
-        let link = displayLink(target: DisplayLinkTarget(self), selector: #selector(DisplayLinkTarget.tick(_:)))
-        link.preferredFrameRateRange = frameRate
-        link.add(to: .main, forMode: .common)
-        self.link = link
     }
 
-    func stop() {
-        link?.invalidate()
-        link = nil
-    }
+    override func animationFrame(at time: Double) { render(at: time) }
 
     /// A dot matrix gains nothing from 120 Hz: 60 while it moves with the voice, 30 for the slow drift.
-    private var frameRate: CAFrameRateRange {
+    override var frameRate: CAFrameRateRange {
         mode == .idle && thinking < 0.01 ? CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
             : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
     }
@@ -288,11 +234,6 @@ final class DotMatrixView: NSView {
     func settle() {
         energy = mode == .listening ? 1 : 0
         thinking = mode == .thinking ? 1 : 0
-    }
-
-    fileprivate func tick() {
-        guard window?.isVisible == true else { return stop() }
-        render(at: Date().timeIntervalSinceReferenceDate)
     }
 
     private func applyPalette() {
@@ -360,7 +301,7 @@ final class DotMatrixView: NSView {
         let wasThinking = thinking
         thinking += ((mode == .thinking ? 1 : 0) - thinking) * (1 - exp(-min(0.25, max(0, elapsed)) / 0.12))
         if thinking > 0.995 { thinking = 1 } else if thinking < 0.005 { thinking = 0 }
-        if (wasThinking < 0.01) != (thinking < 0.01) { link?.preferredFrameRateRange = frameRate }
+        if (wasThinking < 0.01) != (thinking < 0.01) { refreshFrameRate() }
 
         let level = mode == .listening ? meter?.level(at: now) ?? 0 : 0
         let ambience = WaveAmbience.mix(energy).with(voice: level)
@@ -417,16 +358,4 @@ final class DotMatrixView: NSView {
 
     /// Each dot's opacity, column by column from the left, each column from the top.
     var opacities: [Double] { dotSteps.map { $0 == .max ? 0 : Double($0) / Self.steps } }
-}
-
-/// Holds the view weakly, so a forgotten link ends itself.
-@MainActor private final class DisplayLinkTarget: NSObject {
-    private weak var view: DotMatrixView?
-
-    init(_ view: DotMatrixView) { self.view = view }
-
-    @objc func tick(_ link: CADisplayLink) {
-        guard let view else { return link.invalidate() }
-        view.tick()
-    }
 }
