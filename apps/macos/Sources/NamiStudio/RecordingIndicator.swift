@@ -103,7 +103,7 @@ extension StudioSession {
 private struct SessionRecordingIndicator: View {
     var session: StudioSession
     var body: some View {
-        RecordingIndicatorView(phase: session.phase, levels: session.meterHistory, elapsed: session.elapsed,
+        RecordingIndicatorView(phase: session.phase, meter: session.waveformMeter, elapsed: session.elapsed,
                                cleaning: session.isCleaningUp, pasting: session.isPasting, destination: session.pinnedDestination?.appName,
                                notice: session.pinNotice, waitingForMicrophone: session.awaitingMicrophone,
                                microphones: session.inputDevices,
@@ -124,7 +124,7 @@ public struct RecordingIndicatorView: View {
     static let capsuleWidth: CGFloat = 336
     static let microphoneRowHeight: CGFloat = 26
     let phase: StudioPhase
-    let levels: [Double]
+    let meter: WaveformMeter?
     let elapsed: Double
     let cleaning: Bool
     let pasting: Bool
@@ -149,7 +149,7 @@ public struct RecordingIndicatorView: View {
     /// Snapshot only: draws the finish button as if the pointer were over it.
     let finishHovered: Bool
 
-    public init(phase: StudioPhase, levels: [Double] = [], elapsed: Double = 0, cleaning: Bool = false,
+    public init(phase: StudioPhase, meter: WaveformMeter? = nil, elapsed: Double = 0, cleaning: Bool = false,
                 pasting: Bool = false, destination: String? = nil, notice: String? = nil, waitingForMicrophone: Bool = false,
                 microphones: [AudioInputDevice] = [], selectedMicrophone: String? = nil, offersSystemDefault: Bool = false,
                 microphoneIssue: String? = nil, command: Bool = false, activity: String? = nil, card: CommandCard? = nil,
@@ -158,7 +158,7 @@ public struct RecordingIndicatorView: View {
                 onCardButton: @escaping (CommandCard.Button) -> Void = { _ in }, onDismissCard: @escaping () -> Void = {},
                 finishHovered: Bool = false) {
         self.phase = phase
-        self.levels = levels
+        self.meter = meter
         self.elapsed = elapsed
         self.cleaning = cleaning
         self.pasting = pasting
@@ -251,27 +251,31 @@ public struct RecordingIndicatorView: View {
             Image(systemName: "pin.fill").foregroundStyle(StudioStyle.Indicator.accent)
             Text("Next transcript → \(destination)").font(.system(size: 13, weight: .medium)).lineLimit(1)
             Spacer(minLength: 0)
-        } else if phase == .recording && !waitingForMicrophone {
-            Circle().fill(StudioStyle.Indicator.accent).frame(width: 6, height: 6)
-            if let destination {
-                Label(destination, systemImage: "pin.fill").font(.system(size: 13, weight: .medium))
-                    .lineLimit(1).truncationMode(.tail).layoutPriority(1)
-            } else {
-                Text(command ? "Command" : "Listening").font(.system(size: 13, weight: .medium)).lineLimit(1)
-            }
-            StudioWaveform(levels: levels, color: StudioStyle.Indicator.accent)
-                .frame(width: 66, height: 26).accessibilityHidden(true)
-            Spacer(minLength: 0)
-            Text(String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60))
-                .font(.system(size: 12, design: .monospaced)).monospacedDigit()
-                .foregroundStyle(StudioStyle.Indicator.accent).fixedSize()
         } else {
-            ProgressView().controlSize(.small).colorScheme(.dark)
-            Text(status).font(.system(size: 13, weight: .medium)).lineLimit(1)
-            Spacer(minLength: 0)
-            Image(systemName: "waveform").foregroundStyle(StudioStyle.Indicator.accent)
+            // One waveform across phases, so it flows from listening into thinking.
+            if live {
+                Circle().fill(StudioStyle.Indicator.accent).frame(width: 6, height: 6)
+                if let destination {
+                    Label(destination, systemImage: "pin.fill").font(.system(size: 13, weight: .medium))
+                        .lineLimit(1).truncationMode(.tail).layoutPriority(1)
+                } else {
+                    Text(command ? "Command" : "Listening").font(.system(size: 13, weight: .medium)).lineLimit(1)
+                }
+            } else {
+                if phase != .processing { ProgressView().controlSize(.small).colorScheme(.dark) }
+                Text(status).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            }
+            DotMatrixWaveform(.dictation(phase: phase, waitingForMicrophone: waitingForMicrophone, meter: meter))
+                .frame(minWidth: 40, maxWidth: .infinity).accessibilityHidden(true)
+            if live {
+                Text(String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60))
+                    .font(.system(size: 12, design: .monospaced)).monospacedDigit()
+                    .foregroundStyle(StudioStyle.Indicator.accent).fixedSize()
+            }
         }
     }
+
+    private var live: Bool { phase == .recording && !waitingForMicrophone }
 
     private var microphonePicker: some View {
         let size = Self.size(phase: phase, microphoneChoices: microphones.count + (offersSystemDefault ? 1 : 0))
@@ -507,24 +511,5 @@ private struct IndicatorRowButtonStyle: ButtonStyle {
         configuration.label
             .background(StudioStyle.Indicator.accent.opacity(configuration.isPressed ? 0.24 : 0.1),
                         in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-/// The same live audio bars in the dashboard and floating indicator.
-struct StudioWaveform: View {
-    let levels: [Double]
-    var color = StudioStyle.accent.opacity(0.7)
-
-    var body: some View {
-        Canvas { context, size in
-            let values = Array(levels.suffix(20))
-            guard !values.isEmpty else { return }
-            let step = size.width / CGFloat(values.count)
-            for (index, value) in values.enumerated() {
-                let height = max(3, min(1, max(0, value)) * size.height)
-                let rect = CGRect(x: CGFloat(index) * step, y: (size.height - height) / 2, width: 2, height: height)
-                context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(color))
-            }
-        }
     }
 }

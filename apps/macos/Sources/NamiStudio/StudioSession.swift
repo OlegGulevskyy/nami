@@ -169,7 +169,7 @@ public final class StudioSession {
     /// How long an open microphone may stay silent before Nami asks for another.
     var microphoneWarmupTimeout: Duration = .seconds(6)
     public private(set) var level = 0.0
-    public private(set) var meterHistory = Array(repeating: 0.0, count: 64)
+    public let waveformMeter = WaveformMeter()
     public private(set) var inputName = "System default microphone"
     public private(set) var inputDevices: [AudioInputDevice] = []
     /// Why the indicator is asking for a microphone; set only while choosing one.
@@ -629,7 +629,7 @@ public final class StudioSession {
                     stats.append(audio)
                     var instant = AudioStatistics(); instant.append(audio)
                     self.level = max(0, min(1, (instant.rmsDBFS + 60) / 60))
-                    self.meterHistory.removeFirst(); self.meterHistory.append(self.level)
+                    self.waveformMeter.push(samples: audio)
                     self.capturedSeconds = stats.duration
                     self.averageDB = stats.rmsDBFS
                 }
@@ -979,7 +979,7 @@ public final class StudioSession {
         errorMessage = nil; phase = .preparing; isCleaningUp = false; isPasting = false; status = "Preparing the local model…"
         elapsed = 0; capturedSeconds = 0; level = 0; averageDB = -.infinity; awaitingMicrophone = false
         captureStartSeconds = nil; firstAudioSeconds = nil
-        meterHistory = Array(repeating: 0, count: 64)
+        waveformMeter.reset()
         let id = id ?? UUID(); activeID = id; stoppedAt = nil
         liveWords = nil
         return id

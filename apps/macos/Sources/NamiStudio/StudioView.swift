@@ -476,9 +476,8 @@ public struct StudioView: View {
             .accessibilityLabel(session.phase == .recording ? "Stop and transcribe" : "Start recording")
             .help(session.phase == .recording ? "Stop and transcribe" : "Start recording (⌘R)")
             Text(recordingTitle).font(.system(size: 14, weight: .medium))
-            Spacer(minLength: 12)
+            waveform
             if session.phase == .recording {
-                waveform.frame(width: 80, height: 28)
                 Text(String(format: "%02d:%02d", Int(session.elapsed) / 60, Int(session.elapsed) % 60))
                     .font(.system(size: 15, design: .monospaced)).monospacedDigit()
                     .accessibilityLabel("\(Int(session.elapsed)) seconds recorded")
@@ -518,8 +517,11 @@ public struct StudioView: View {
         }
     }
     private var waveform: some View {
-        StudioWaveform(levels: session.meterHistory)
+        DotMatrixWaveform(.dictation(phase: session.phase, waitingForMicrophone: session.awaitingMicrophone,
+                                     meter: session.waveformMeter), palette: .adaptive, pausesWhenInactive: true)
+            .frame(maxWidth: .infinity)
             .accessibilityLabel("Microphone level \(Int(session.level * 100)) percent")
+            .accessibilityHidden(session.phase != .recording)
     }
     private func errorBanner(_ message: String) -> some View {
         HStack(alignment: .top, spacing: 10) {

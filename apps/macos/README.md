@@ -309,9 +309,10 @@ count as a tap.
 
 A small floating capsule appears near the bottom of the display under your
 pointer, above the Dock, even while Nami is in the background or minimized.
-It briefly shows **Getting ready…** while the microphone opens, live microphone waves and
-a timer while **Listening**, then a **Transcribing…** spinner until the final
-text is ready (and copied/pasted, if enabled). While listening, click **×** in the
+It briefly shows **Getting ready…** while the microphone opens, a dot-matrix waveform that
+follows your voice and a timer while **Listening**, then **Transcribing…** with orbiting
+lights until the final text is ready (and copied/pasted, if enabled). The waveform is the
+one from Nami for iOS; the recording bar in the main window shows it too. While listening, click **×** in the
 capsule or press **Escape** in any app to cancel; the audio is kept in History. It
 never takes keyboard focus and disappears after completion, failure, or cancellation. Keep Nami running to use
 the global shortcuts.
