@@ -1,33 +1,49 @@
 import AppKit
+import CoreText
 import SwiftUI
 
+/// Ember's Mono style, shared with Nami for iOS.
 enum StudioStyle {
-    static let paperColor = NSColor(light: (0.980, 0.980, 0.988), dark: (0.106, 0.106, 0.118))
+    static let paperColor = NSColor(light: 0xFFFFFF, dark: 0x000000)
     static let paper = Color(nsColor: paperColor)
-    static let sidebar = Color(light: (0.949, 0.949, 0.969), dark: (0.078, 0.078, 0.090))
-    /// Cards and fields that sit on top of `paper`.
-    static let surface = Color(light: (1, 1, 1), dark: (0.137, 0.137, 0.153))
-    static let soft = Color(light: (0.937, 0.937, 0.957), dark: (0.165, 0.165, 0.184))
-    static let selection = Color(light: (0.910, 0.902, 0.980), dark: (0.224, 0.224, 0.278))
-    static let ink = Color(light: (0.153, 0.153, 0.196), dark: (0.937, 0.937, 0.957))
-    static let quiet = Color(light: (0.427, 0.427, 0.494), dark: (0.655, 0.655, 0.706))
-    /// Text, icons, and switches.
-    static let accent = Color(light: (0.337, 0.310, 0.659), dark: (0.690, 0.702, 0.980))
-    /// Fills behind white labels, deeper than `accent` in dark mode so the label stays legible.
-    static let accentFill = Color(light: (0.376, 0.349, 0.733), dark: (0.376, 0.388, 0.733))
-    static let line = Color(light: (0.863, 0.863, 0.898), dark: (0.231, 0.231, 0.263))
+    static let sidebar = Color(light: 0xFAFAFA, dark: 0x0A0A0A)
+    static let surface = Color(light: 0xFAFAFA, dark: 0x0A0A0A)
+    static let soft = Color(light: 0xF4F4F4, dark: 0x111111)
+    static let secondary = Color(light: 0xF2F2F2, dark: 0x1A1A1A)
+    static let selection = Color(light: 0xEBEBEB, dark: 0x1C1C1C)
+    static let raised = Color(light: 0xFFFFFF, dark: 0x1C1C1C)
+    static let ink = Color(light: 0x171717, dark: 0xEDEDED)
+    static let strong = Color(light: 0x000000, dark: 0xFFFFFF)
+    static let quiet = Color(light: 0x666666, dark: 0xA1A1A1)
+    static let accent = strong
+    static let accentFill = Color(light: 0x171717, dark: 0xEDEDED)
+    static let primaryForeground = Color(light: 0xFFFFFF, dark: 0x0A0A0A)
+    static let primaryPressed = Color(light: 0x383838, dark: 0xC2C2C2)
+    static let line = Color(light: 0xEBEBEB, dark: 0x242424)
+    static let lineStrong = Color(light: 0xD4D4D4, dark: 0x3A3A3A)
+    static let input = Color(light: 0xE0E0E0, dark: 0x2E2E2E)
+    static let knobOff = Color(light: 0xFFFFFF, dark: 0xA1A1A1)
+    static let destructive = Color(light: 0xCB2A2F, dark: 0xFF6166)
+    static let success = Color(light: 0x1A7F37, dark: 0x3FB950)
     static var divider: some View { Rectangle().fill(line).frame(height: 1) }
+
+    static let cardRadius: CGFloat = 12
+    static let controlRadius: CGFloat = 8
+    static let rowHeight: CGFloat = 40
+    static let rowPadding: CGFloat = 12
+    static let sectionSpacing: CGFloat = 24
 
     /// The floating indicator is always dark, whatever the app's appearance.
     enum Indicator {
-        static let background = Color(red: 0.106, green: 0.106, blue: 0.118)
-        static let foreground = Color(red: 0.937, green: 0.937, blue: 0.957)
-        static let accent = Color(red: 0.690, green: 0.702, blue: 0.980)
+        static let background = Color(hex: 0x0A0A0A)
+        static let foreground = Color(hex: 0xEDEDED)
+        static let quiet = Color(hex: 0xA1A1A1)
+        static let line = Color(hex: 0x3A3A3A)
+        static let fill = Color(hex: 0x1A1A1A)
+        static let pressed = Color(hex: 0x2E2E2E)
+        static let problem = Color(hex: 0xFF6166)
         /// The finish button's tint and checkmark.
-        static let confirm = Color(red: 0.302, green: 0.784, blue: 0.459)
-        /// The hover fill runs from `confirmLight` at the top to `confirmDeep` at the bottom.
-        static let confirmLight = Color(red: 0.494, green: 0.902, blue: 0.592)
-        static let confirmDeep = Color(red: 0.169, green: 0.635, blue: 0.369)
+        static let confirm = Color(hex: 0x3FB950)
     }
 }
 
@@ -50,37 +66,61 @@ extension StudioAppearance {
     }
 }
 
-typealias StudioRGB = (red: Double, green: Double, blue: Double)
-
 extension NSColor {
     /// Resolves per appearance, so windows and views follow light and dark mode.
-    convenience init(light: StudioRGB, dark: StudioRGB) {
+    convenience init(light: UInt32, dark: UInt32) {
         self.init(name: nil) { appearance in
-            let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+            let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         }
     }
 }
 
 extension Color {
-    init(light: StudioRGB, dark: StudioRGB) { self.init(nsColor: NSColor(light: light, dark: dark)) }
+    init(light: UInt32, dark: UInt32) { self.init(nsColor: NSColor(light: light, dark: dark)) }
+    init(hex: UInt32) { self.init(light: hex, dark: hex) }
 }
 
-extension View {
-    /// Liquid Glass on macOS 26 and later; the flat `fallback` fill before that.
-    @ViewBuilder func studioGlass(in shape: some Shape, tint: Color? = nil, interactive: Bool = false,
-                                  fallback: Color = StudioStyle.soft) -> some View {
-        if #available(macOS 26, *) {
-            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
-        } else {
-            background(tint ?? fallback, in: shape)
+/// Geist and Geist Mono v1.9.2 (SIL Open Font License), as bundled by Nami for iOS.
+enum Geist {
+    enum Family: String { case sans = "Geist", mono = "GeistMono" }
+
+    static func register() { _ = registered }
+
+    private static let registered: Bool = {
+        let urls = ["Geist-Variable", "GeistMono-Variable"].compactMap {
+            Bundle.module.url(forResource: $0, withExtension: "ttf", subdirectory: "Fonts")
         }
+        CTFontManagerRegisterFontURLs(urls as CFArray, .process, true, nil)
+        return true
+    }()
+
+    static func name(_ family: Family, _ weight: Font.Weight) -> String {
+        let style = switch weight {
+        case .medium: "Medium"
+        case .semibold: "SemiBold"
+        case .bold, .heavy, .black: "Bold"
+        default: "Regular"
+        }
+        return family.rawValue + "-" + style
     }
 
-    func studioProminentButton() -> some View {
-        Group {
-            if #available(macOS 26, *) { buttonStyle(.glassProminent) } else { buttonStyle(.borderedProminent) }
-        }.tint(StudioStyle.accentFill)
+    static func nsFont(_ family: Family = .sans, size: CGFloat, weight: Font.Weight = .regular) -> NSFont {
+        register()
+        return NSFont(name: name(family, weight), size: size) ?? .systemFont(ofSize: size)
+    }
+}
+
+extension Font {
+    static func geist(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        Geist.register()
+        return .custom(Geist.name(.sans, weight), size: size)
+    }
+
+    static func geistMono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        Geist.register()
+        return .custom(Geist.name(.mono, weight), size: size)
     }
 }
 
@@ -88,46 +128,63 @@ struct StudioSectionHeader: View {
     let title: String
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(title).font(.system(size: 15, weight: .semibold))
-                .fixedSize().accessibilityAddTraits(.isHeader)
-            StudioStyle.divider
-        }
+        Text(title).font(.geist(12, .medium)).foregroundStyle(StudioStyle.quiet)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 struct StudioIconButton: ButtonStyle {
+    var role: ButtonRole?
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .regular))
-            .foregroundStyle(StudioStyle.quiet)
-            .frame(width: 34, height: 34)
-            .contentShape(RoundedRectangle(cornerRadius: 7))
-            .background(configuration.isPressed ? StudioStyle.selection : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .font(.system(size: 14))
+            .foregroundStyle(role == .destructive ? StudioStyle.destructive : StudioStyle.quiet)
+            .frame(width: 28, height: 28)
+            .background(configuration.isPressed ? StudioStyle.selection : .clear,
+                        in: RoundedRectangle(cornerRadius: StudioStyle.controlRadius))
+            .contentShape(RoundedRectangle(cornerRadius: StudioStyle.controlRadius))
     }
 }
 
 struct StudioKeycap: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 14, design: .rounded))
-            .foregroundStyle(StudioStyle.accent)
-            .padding(.horizontal, 12).frame(minWidth: 34, minHeight: 31)
-            .background(StudioStyle.paper, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(StudioStyle.line))
+        Text(text).font(.geistMono(12, .medium))
+            .foregroundStyle(StudioStyle.ink)
+            .padding(.horizontal, 8).frame(minWidth: 26, minHeight: 24)
+            .background(StudioStyle.secondary, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioStyle.line))
     }
 }
 
-/// The system switch, so it keeps the native slide animation and picks up
-/// Liquid Glass on macOS 26 and later.
+/// Draws only the switch; the row shows the title.
 struct StudioToggleStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
-        Toggle(isOn: configuration.$isOn) { configuration.label }
-            .toggleStyle(.switch).tint(StudioStyle.accent)
+        Button {
+            withAnimation(.snappy(duration: 0.18)) { configuration.isOn.toggle() }
+        } label: {
+            Capsule()
+                .fill(configuration.isOn ? StudioStyle.accentFill : StudioStyle.input)
+                .frame(width: 32, height: 18)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle()
+                        .fill(configuration.isOn ? StudioStyle.primaryForeground : StudioStyle.knobOff)
+                        .frame(width: 14, height: 14)
+                        .padding(2)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
     }
 }
 
-/// Leaves window controls and dragging native while extending the paper header.
+/// Leaves window controls and dragging native while extending the page under the title bar.
 struct StudioWindowChrome: NSViewRepresentable {
     func makeNSView(context: Context) -> ChromeView { ChromeView() }
     func updateNSView(_ nsView: ChromeView, context: Context) { nsView.configure() }
