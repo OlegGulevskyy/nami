@@ -51,6 +51,39 @@ import Testing
         #expect(early.eased == 0.125 && !early.compactPill)
     }
 
+    /// Every scroll position between the ends, not only the ends: everything moves one way, and the
+    /// waveform, button and chips stay on the stage's background, never over the history below it.
+    @Test(arguments: [RecordButtonStyle.pill, .solid], [CGSize(width: 1080, height: 850), CGSize(width: 760, height: 600)])
+    func stageGlidesThroughEveryScrollPosition(style: RecordButtonStyle, size: CGSize) {
+        let range = Double(size.height) - StageLayout.peek - StageLayout.compact
+        var previous: StageLayout?
+        for step in 0...Int(range) {
+            let layout = StageLayout(size: size, offset: Double(step), button: style) { $0 ? 110 : 190 }
+            #expect(layout.button.maxY <= layout.stageHeight)
+            #expect(layout.wave.maxY <= layout.stageHeight)
+            #expect(layout.chipsCenter.y + 17 * layout.chipsScale <= layout.stageHeight)
+            #expect(layout.button.minX >= 0 && layout.button.maxX <= size.width)
+            if let previous {
+                #expect(layout.eased >= previous.eased)
+                #expect(layout.stageHeight <= previous.stageHeight)
+                #expect(layout.wave.width <= previous.wave.width && layout.wave.height <= previous.wave.height)
+                #expect(layout.button.height <= previous.button.height)
+                #expect(layout.button.midY <= previous.button.midY)
+                #expect(layout.chipsScale <= previous.chipsScale && layout.chipsCenter.y <= previous.chipsCenter.y)
+            }
+            previous = layout
+        }
+        let end = StageLayout(size: size, offset: range, button: style) { $0 ? 110 : 190 }
+        #expect(end.button.height == (style == .pill ? 36 : 40) && end.button.midY == 38)
+        #expect(end.button.minX >= end.wave.maxX + 18 - 0.001 && end.chipsScale == 0.92)
+    }
+
+    @Test func translateGlyphStaysInsideItsBox() {
+        let bounds = TranslateGlyph().path(in: CGRect(x: 0, y: 0, width: 14, height: 14)).boundingRect
+        #expect(bounds.minX >= 0 && bounds.minY >= 0 && bounds.maxX <= 14 && bounds.maxY <= 14)
+        #expect(bounds.width > 9 && bounds.height > 9)
+    }
+
     @Test func solidButtonIsARoundDiscThatShrinksToFortyPoints() {
         let size = CGSize(width: 1080, height: 850)
         let start = StageLayout(size: size, offset: 0, button: .solid) { _ in 999 }

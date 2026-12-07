@@ -174,7 +174,9 @@ struct NamiApp: App {
                         accessibilityStatus: { true }, requestAccessibility: { false },
                         requestMicrophone: { false }, requestInputMonitoring: { false }, openSettings: { _ in false }),
                     pastePreparer: { { _, _ in .targetUnavailable } }, captureBuilder: StudioSession.systemCapture,
-                    inputDevicesProvider: { [] }, clipboardWriter: { _ in true })
+                    inputDevicesProvider: { [AudioInputDevice(id: "preview", name: "MacBook Pro Microphone")] },
+                    clipboardWriter: { _ in true })
+                main.settings.microphoneUID = "preview"
                 main.loadDesignPreviewHistory()
                 func renderMain(to name: String, page: StudioView.Page = .dictate, state: StageSnapshot = .resting,
                                 scroll: Double = 0, size: NSSize = NSSize(width: 1080, height: 850)) async throws {
@@ -182,6 +184,8 @@ struct NamiApp: App {
                 }
                 let range = 850 - 150 - 76.0
                 try await renderMain(to: "main-start.png")
+                try await renderMain(to: "main-scroll-30.png", scroll: range * 0.3)
+                try await renderMain(to: "main-scroll-60.png", scroll: range * 0.6)
                 try await renderMain(to: "main-scrolled.png", scroll: range)
                 try await renderMain(to: "main-scrolled-more.png", scroll: range + 160)
                 try await renderMain(to: "main-recording.png", state: .listening)
@@ -257,7 +261,23 @@ struct NamiApp: App {
         let view = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
         view.appearance = NSAppearance(named: session.settings.appearance == .light ? .aqua : .darkAqua)
         view.frame = NSRect(origin: .zero, size: size)
+        // In a window, so the scrolled history is drawn where the clip view puts it.
+        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: size.width, height: size.height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderBack(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        // Overlay scrollers, as with a trackpad, and none in the picture: they only flash while scrolling.
+        func hideScrollers(_ view: NSView) {
+            if let scrollView = view as? NSScrollView {
+                scrollView.scrollerStyle = .overlay
+                scrollView.verticalScroller?.alphaValue = 0
+            }
+            view.subviews.forEach(hideScrollers)
+        }
         view.layoutSubtreeIfNeeded()
+        hideScrollers(view)
         try await Task.sleep(for: .milliseconds(150))
         if scroll > 0, let scrollView = largestScrollView(in: view) {
             scrollView.contentView.scroll(to: NSPoint(x: 0, y: scroll))
@@ -266,6 +286,7 @@ struct NamiApp: App {
         view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         view.layoutSubtreeIfNeeded()
+        hideScrollers(view)
         try cacheView(view, to: url)
     }
 

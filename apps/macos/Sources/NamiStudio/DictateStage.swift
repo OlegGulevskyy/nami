@@ -261,7 +261,6 @@ struct RecordPill: View {
                 .foregroundStyle(live ? StudioStyle.paper : StageStyle.pillText)
                 .frame(width: PillMetrics.width(content, compact: compact, key: key), height: height)
                 .animation(StageStyle.morph, value: content)
-                .animation(StageStyle.morph, value: compact)
                 .background(Capsule().fill(live ? StudioStyle.strong : hovered ? StageStyle.pillHover : StageStyle.chip))
                 .overlay(Capsule().strokeBorder(live ? StudioStyle.strong : hovered ? StageStyle.pillBorderHover : StageStyle.pillBorder))
                 .animation(.easeInOut(duration: 0.35), value: live)
@@ -395,7 +394,8 @@ struct LanguageChips: View {
         HStack(spacing: 0) {
             Button { session.settings.translateEnabled.toggle() } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "translate").font(.system(size: 13)).frame(width: 14, height: 14)
+                    TranslateGlyph().stroke(style: StrokeStyle(lineWidth: 1.05, lineCap: .round, lineJoin: .round))
+                        .frame(width: 14, height: 14)
                     Text("Translate")
                 }
                 .padding(.horizontal, 12).frame(height: 34)
@@ -447,6 +447,22 @@ struct LanguageChips: View {
                 .offset(x: toggleWidth, y: 40)
             }
         }
+    }
+}
+
+/// 文A, drawn from the prototype's 24-point icon.
+struct TranslateGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 24
+        let p = { (x: Double, y: Double) in CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        var path = Path()
+        path.move(to: p(4, 5)); path.addLine(to: p(12, 5))
+        path.move(to: p(8, 3)); path.addLine(to: p(8, 5))
+        path.move(to: p(5.5, 5)); path.addCurve(to: p(12.5, 13), control1: p(6.5, 9), control2: p(9.5, 12))
+        path.move(to: p(10.5, 5)); path.addCurve(to: p(4, 13), control1: p(9.5, 9), control2: p(7, 12))
+        path.move(to: p(13, 21)); path.addLine(to: p(17, 11)); path.addLine(to: p(21, 21))
+        path.move(to: p(14.5, 17.5)); path.addLine(to: p(19.5, 17.5))
+        return path
     }
 }
 
@@ -560,7 +576,6 @@ struct DictateStage<Notices: View>: View {
             recordButton(layout: layout, content: content)
                 .position(x: layout.button.midX, y: layout.button.midY)
                 .animation(StageStyle.morph, value: content)
-                .animation(StageStyle.morph, value: layout.compactPill)
             Text("scroll for history")
                 .font(.geist(12)).tracking(0.48).foregroundStyle(StageStyle.dim)
                 .fixedSize()
