@@ -84,7 +84,7 @@ archive. It cannot reconstruct prompts from runs made before this feature.
 
 ## Snippets
 
-Open **Snippets** in the sidebar (**⌘2**) to save text you dictate often. Each
+Open **Snippets** in the sidebar (**⌘4**) to save text you dictate often. Each
 snippet has comma-separated phrases and text with `{{…}}` placeholders; the first
 phrase names it in history. Say the trigger word (default `snippet`, editable on
 the page), one of the snippet's phrases, then the details. Snippets are read-only
@@ -137,7 +137,7 @@ teaches coding agents to create snippets with it; see [Agent skills](#agent-skil
 
 ## Actions
 
-Open **Actions** in the sidebar (**⌘3**) to do something on this Mac by voice
+Open **Actions** in the sidebar (**⌘5**) to do something on this Mac by voice
 instead of pasting. Each action has comma-separated phrases and one or more steps,
 run in order: open a link, app, file, or folder (links, files, and folders can
 open in a chosen app), run a Shortcut, or run a shell command. For example, the
@@ -190,7 +190,7 @@ teaches coding agents to create actions with it; see [Agent skills](#agent-skill
 ### Agent skills
 
 The app ships both CLIs in `Nami.app/Contents/Helpers`, so they work without this
-checkout. **Settings → Agent skills** installs a skill for each into Claude Code's
+checkout. **Settings → General → Agent skills** installs a skill for each into Claude Code's
 `~/.claude/skills`, the shared `~/.agents/skills`, or a folder you choose (for
 example your `CLAUDE_CONFIG_DIR`/skills). Installed skills point at the CLIs in the
 running app. Each row shows whether its skill is installed, up to date, outdated,
@@ -213,9 +213,9 @@ After building once, double-click `.build/Nami.app` in Finder, or run
 `open .build/Nami.app`. No CLI recording commands are needed.
 
 On every launch, Nami checks **Microphone** and **Input Monitoring** access. If either
-is missing, a popup blurs and blocks the history pane until both are allowed. The
-sidebar stays available, including Settings and its Permissions section. Use
-**Allow microphone** to trigger the macOS prompt before any model loads. If access
+is missing, a **Setup** checklist covers the Dictate page until both are allowed. The
+sidebar stays available, including Settings and its Setup section. Use
+**Allow…** beside Microphone to trigger the macOS prompt before any model loads. If access
 was denied, **Open Settings…** takes you to the microphone privacy settings.
 **Allow Input Monitoring…** requests shortcut access and opens its privacy settings
 when needed. Enable Nami, then return to the app; it rechecks automatically, or you
@@ -223,12 +223,15 @@ can click **Check again**. Follow any macOS prompt to quit and reopen the app. I
 rebuilt app still shows missing access, switch its permission off and on and reopen
 Nami. Recording shortcuts and audio import cannot bypass this setup.
 
-The sidebar lists **History**, **Snippets**, and **Actions** at the top (**⌘1**–**⌘3**), with
-**Playground** (**⌘4**) and **Settings** (**⌘,**) at the bottom. Settings switches between
-**General**, **Shortcuts**, **Models**, and **About** with tabs in its header. **Permissions** lives inside **General**.
+The sidebar lists **Dictate**, **Models**, **Vocabulary**, **Snippets**, and **Actions** at the
+top (**⌘1**–**⌘5**), with **Settings** (**⌘,**) at the bottom. Dictate holds the record button
+and the recording history. Settings switches between **General** and **Shortcuts** with tabs in
+its header. **General** has **Setup** (permissions) first and **About** last; hold **Version** in
+About to show and copy the diagnostics of the last ten recordings. Each page explains itself
+behind the **?** button in its header.
 The **Shortcuts** page contains all recording and pin-input shortcut controls, plus a
 reference for built-in app shortcuts. Click **Pin / unpin input** to assign or change
-its keys (default **⌃⌥P**). **Settings → Permissions** shows current Microphone, Input Monitoring,
+its keys (default **⌃⌥P**). **Settings → General → Setup** shows current Microphone, Input Monitoring,
 and Accessibility access. Use **Allow…** for missing access, or **Manage…** to open the
 corresponding macOS privacy pane and revoke or re-enable access. Status updates when
 you return to Nami. Revoking a required permission stops an active recording.
@@ -273,7 +276,7 @@ starts with it; it also becomes your saved choice. Close the list with **×** or
 Recording settings save immediately and restore from `nami.json` under `studio`, with
 engine, language and model folder shared with the CLI.
 
-Add names and technical terms in **Settings → Vocabulary**, separated by commas or
+Add names and technical terms on the **Vocabulary** page (**⌘3**), separated by commas or
 new lines. Changes save immediately in `studio.vocabulary` and survive app restarts
 and Mac reboots. Packaged development builds use the project's `nami.json`;
 distributed builds use `~/Library/Application Support/Nami/nami.json`.
@@ -295,7 +298,7 @@ Imported audio gets its own normalized WAV copy, so moving/deleting the original
 does not break history. Audio is saved when capture ends, before transcription;
 failed, cancelled, or interrupted transcriptions retain the captured audio with a
 status in history. Force-quitting during active capture can still lose that take.
-**Settings → Recording history → Show folder** opens the storage directory.
+**Settings → General → History → Show folder** opens the storage directory.
 **Save extra audio copies** optionally saves another microphone WAV in
 `evaluation/audio` or a chosen folder; turning it off never disables history.
 Previously discarded in-memory history cannot be recovered.
@@ -312,12 +315,12 @@ pointer, above the Dock, even while Nami is in the background or minimized.
 It briefly shows **Getting ready…** while the microphone opens, live microphone waves and
 a timer while **Listening**, then a **Transcribing…** spinner until the final
 text is ready (and copied/pasted, if enabled). While listening, click **×** in the
-capsule or press **Escape** in any app to cancel; the audio is kept in History. It
+capsule or press **Escape** in any app to cancel; the audio is kept in the history. It
 never takes keyboard focus and disappears after completion, failure, or cancellation. Keep Nami running to use
 the global shortcuts.
 
-Open **Settings → Shortcuts** (**⌘,**), or click the shortcut beside the
-recording button in History. Use **History** in the sidebar or **Escape** to
+Open **Settings → Shortcuts** (**⌘,**), or click the shortcut under the
+record button on Dictate. Use **Dictate** in the sidebar or **Escape** to
 return to recording history. Click **Allow Input Monitoring…**, enable **Nami** in **System Settings →
 Privacy & Security → Input Monitoring**, and reopen Nami if macOS requests it.
 The status changes to **Ready in any app while Nami is running** when the
@@ -382,7 +385,7 @@ A previously downloaded CTC model in
 `~/Library/Application Support/FluidAudio/Models/parakeet-ctc-110m-coreml` is no
 longer used and can be deleted.
 
-**Screen context** (on by default, **Settings → General → Transcription**): with Groq
+**Screen context** (on by default, **Models → Language**): with Groq
 text cleanup, when a dictation starts, Nami reads the frontmost app through the
 Accessibility permission it already uses for pasting: app name and a coarse category (code, chat, email, browser,
 docs), the window title, the website's host in browsers, and up to 700 characters
@@ -402,7 +405,7 @@ and for imports and retries, the screen is not read.
 
 - **Groq** sends the recognized transcript to Groq's
   `qwen/qwen3.8-27b` (temperature 0, reasoning off) with the screen context, your
-  vocabulary and saved corrections. It uses the Groq API key from **Settings → Models**,
+  vocabulary and saved corrections. It uses the Groq API key from **Models**,
   stored in Keychain. After HTTP 404, 429 or 5xx, a timeout or an empty answer, it retries
   once with `openai/gpt-oss-120b`. The whole cleanup is capped at 2.5 seconds. On any
   error, a missing connection or a timeout, Nami pastes the recognized transcript, so a
@@ -545,7 +548,7 @@ settings unless you pass `--project /path/to/nami` in the scheme's arguments.
 ### Prepare an app to share
 
 Nami includes Sparkle updates: **Nami → Check for Updates…** and update controls
-in **Settings** and **About**. The update feed uses the public
+in **Settings → General**. The update feed uses the public
 `OlegGulevskyy/nami` GitHub releases repository. Run `make release` from the
 repository root to build, notarize, and publish the committed `master` in a few
 minutes. See [Updates and releases](docs/updates.md).
@@ -603,8 +606,8 @@ microphone permission. Do not run it as a routine rebuild step.
 
 ## Build and test
 
-The native interface follows the recording-history and settings references. General,
-Models, and About share the paper-and-sage styling. **Launch at login** uses
+The native interface uses Ember's Mono style, as Nami for iOS does: black and white,
+Geist type, hairline cards. See [Designing Nami pages](docs/design.md). **Launch at login** uses
 macOS Login Items and only changes when you toggle it in the packaged app.
 
 For repeatable visual checks without microphone capture or clipboard changes:
