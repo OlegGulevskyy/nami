@@ -2,10 +2,11 @@ import CoreText
 import SwiftUI
 
 public enum TranscriptFont: String, Codable, CaseIterable, Sendable {
-    case sourceSans, avenirNext, rounded, system
+    case geist, sourceSans, avenirNext, rounded, system
 
     var title: String {
         switch self {
+        case .geist: "Geist"
         case .sourceSans: "Source Sans 3"
         case .avenirNext: "Avenir Next"
         case .rounded: "SF Rounded"
@@ -15,6 +16,8 @@ public enum TranscriptFont: String, Codable, CaseIterable, Sendable {
 
     var font: Font {
         switch self {
+        case .geist:
+            return .geist(18)
         case .sourceSans:
             Self.registerSourceSans()
             return .custom("SourceSans3-Regular", size: 18, relativeTo: .body)
