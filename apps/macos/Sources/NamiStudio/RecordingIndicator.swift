@@ -187,8 +187,8 @@ public struct RecordingIndicatorView: View {
         return NSSize(width: 316, height: 80 + rows * (microphoneRowHeight + 4))
     }
 
-    static let cardTitleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
-    static let cardDetailFont = NSFont.systemFont(ofSize: 12)
+    static let cardTitleFont = Geist.nsFont(size: 13, weight: .semibold)
+    static let cardDetailFont = Geist.nsFont(size: 12)
 
     /// Measures the card's text so nothing is cut off: up to three lines of title and six of detail.
     public static func size(card: CommandCard) -> NSSize {
@@ -236,40 +236,39 @@ public struct RecordingIndicatorView: View {
         .padding(.trailing, recordingControls ? 12 : 18)
         .frame(width: Self.capsuleWidth, height: 52)
         .background(StudioStyle.Indicator.background, in: Capsule())
-        .overlay(Capsule().strokeBorder(StudioStyle.Indicator.accent.opacity(0.25)))
-        .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+        .overlay(Capsule().strokeBorder(StudioStyle.Indicator.line))
         .frame(width: Self.windowSize.width, height: Self.windowSize.height)
         .preferredColorScheme(.dark)
     }
 
     @ViewBuilder private var capsuleContent: some View {
         if let notice {
-            Image(systemName: "pin").foregroundStyle(StudioStyle.Indicator.accent)
-            Text(notice).font(.system(size: 12, weight: .medium)).lineLimit(2).minimumScaleFactor(0.85)
+            Image(systemName: "pin").foregroundStyle(StudioStyle.Indicator.quiet)
+            Text(notice).font(.geist(12, .medium)).lineLimit(2).minimumScaleFactor(0.85)
             Spacer(minLength: 0)
         } else if !phase.busy, let destination {
-            Image(systemName: "pin.fill").foregroundStyle(StudioStyle.Indicator.accent)
-            Text("Next transcript → \(destination)").font(.system(size: 13, weight: .medium)).lineLimit(1)
+            Image(systemName: "pin.fill").foregroundStyle(StudioStyle.Indicator.quiet)
+            Text("Next transcript → \(destination)").font(.geist(13, .medium)).lineLimit(1)
             Spacer(minLength: 0)
         } else if phase == .recording && !waitingForMicrophone {
-            Circle().fill(StudioStyle.Indicator.accent).frame(width: 6, height: 6)
+            Circle().fill(StudioStyle.Indicator.foreground).frame(width: 6, height: 6)
             if let destination {
-                Label(destination, systemImage: "pin.fill").font(.system(size: 13, weight: .medium))
+                Label(destination, systemImage: "pin.fill").font(.geist(13, .medium))
                     .lineLimit(1).truncationMode(.tail).layoutPriority(1)
             } else {
-                Text(command ? "Command" : "Listening").font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(command ? "Command" : "Listening").font(.geist(13, .medium)).lineLimit(1)
             }
-            StudioWaveform(levels: levels, color: StudioStyle.Indicator.accent)
+            StudioWaveform(levels: levels, color: StudioStyle.Indicator.foreground)
                 .frame(width: 66, height: 26).accessibilityHidden(true)
             Spacer(minLength: 0)
-            Text(String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60))
-                .font(.system(size: 12, design: .monospaced)).monospacedDigit()
-                .foregroundStyle(StudioStyle.Indicator.accent).fixedSize()
+            Text(String(format: "%d:%02d", Int(elapsed) / 60, Int(elapsed) % 60))
+                .font(.geistMono(12, .medium)).monospacedDigit()
+                .foregroundStyle(StudioStyle.Indicator.quiet).fixedSize()
         } else {
             ProgressView().controlSize(.small).colorScheme(.dark)
-            Text(status).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            Text(status).font(.geist(13, .medium)).lineLimit(1)
             Spacer(minLength: 0)
-            Image(systemName: "waveform").foregroundStyle(StudioStyle.Indicator.accent)
+            Image(systemName: "waveform").foregroundStyle(StudioStyle.Indicator.quiet)
         }
     }
 
@@ -278,11 +277,11 @@ public struct RecordingIndicatorView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: "mic.slash").font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(StudioStyle.Indicator.accent)
+                    .foregroundStyle(StudioStyle.Indicator.quiet)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Choose a microphone").font(.system(size: 13, weight: .semibold))
+                    Text("Choose a microphone").font(.geist(13, .semibold))
                     Text(microphoneIssue ?? "Recording starts once you pick one.")
-                        .font(.system(size: 11)).foregroundStyle(StudioStyle.Indicator.accent.opacity(0.8))
+                        .font(.geist(11)).foregroundStyle(StudioStyle.Indicator.quiet)
                         .lineLimit(1).minimumScaleFactor(0.85)
                 }
                 .accessibilityElement(children: .combine)
@@ -292,7 +291,7 @@ public struct RecordingIndicatorView: View {
             .frame(height: 36)
             if microphones.isEmpty {
                 Text("No microphones found. Plug one in to continue.")
-                    .font(.system(size: 12)).lineLimit(2).foregroundStyle(StudioStyle.Indicator.accent.opacity(0.8))
+                    .font(.geist(12)).lineLimit(2).foregroundStyle(StudioStyle.Indicator.quiet)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
                 ScrollView {
@@ -307,9 +306,8 @@ public struct RecordingIndicatorView: View {
         .foregroundStyle(StudioStyle.Indicator.foreground)
         .padding(12)
         .frame(width: size.width - 16, height: size.height - 16)
-        .background(StudioStyle.Indicator.background, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(StudioStyle.Indicator.accent.opacity(0.25)))
-        .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+        .background(StudioStyle.Indicator.background, in: RoundedRectangle(cornerRadius: StudioStyle.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: StudioStyle.cardRadius).strokeBorder(StudioStyle.Indicator.line))
         .frame(width: size.width, height: size.height)
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
@@ -320,12 +318,12 @@ public struct RecordingIndicatorView: View {
         Button { onChooseMicrophone(uid) } label: {
             HStack(spacing: 8) {
                 Image(systemName: uid == nil ? "mic" : "mic.fill").font(.system(size: 11))
-                    .foregroundStyle(StudioStyle.Indicator.accent).frame(width: 14)
-                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(StudioStyle.Indicator.quiet).frame(width: 14)
+                Text(name).font(.geist(12, .medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if uid != nil && uid == selectedMicrophone {
                     Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(StudioStyle.Indicator.accent)
+                        .foregroundStyle(StudioStyle.Indicator.foreground)
                 }
             }
             .padding(.horizontal, 10)
@@ -343,9 +341,9 @@ public struct RecordingIndicatorView: View {
     private var discardButton: some View {
         Button(action: onCancel) {
             Image(systemName: "trash").font(.system(size: 11, weight: .medium))
-                .foregroundStyle(StudioStyle.Indicator.foreground.opacity(0.55))
+                .foregroundStyle(StudioStyle.Indicator.quiet)
                 .frame(width: Self.recordingControlSize, height: Self.recordingControlSize)
-                .background(StudioStyle.Indicator.foreground.opacity(0.08), in: Circle())
+                .background(StudioStyle.Indicator.fill, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -358,7 +356,7 @@ public struct RecordingIndicatorView: View {
             Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                 .foregroundStyle(StudioStyle.Indicator.foreground)
                 .frame(width: 20, height: 20)
-                .background(StudioStyle.Indicator.accent.opacity(0.16), in: Circle())
+                .background(StudioStyle.Indicator.fill, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -389,26 +387,27 @@ extension RecordingIndicatorView {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 9) {
                 Image(systemName: icon).font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(StudioStyle.Indicator.accent).frame(width: 16)
+                    .foregroundStyle(card.tone == .problem ? StudioStyle.Indicator.problem : StudioStyle.Indicator.quiet)
+                    .frame(width: 16)
                 Text(card.title).font(Font(Self.cardTitleFont)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button(action: onDismissCard) {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                         .frame(width: 20, height: 20)
-                        .background(StudioStyle.Indicator.accent.opacity(0.16), in: Circle())
+                        .background(StudioStyle.Indicator.fill, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain).accessibilityLabel("Dismiss")
             }
             if !card.detail.isEmpty {
                 Text(card.detail).font(Font(Self.cardDetailFont)).lineLimit(6).fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(StudioStyle.Indicator.accent.opacity(0.85)).padding(.leading, 25)
+                    .foregroundStyle(StudioStyle.Indicator.quiet).padding(.leading, 25)
             }
             if !card.buttons.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(card.buttons, id: \.self) { button in
                         Button { onCardButton(button) } label: {
-                            Text(button.title).font(.system(size: 12, weight: .medium))
+                            Text(button.title).font(.geist(12, .medium))
                                 .padding(.horizontal, 10).frame(height: 24).contentShape(Rectangle())
                         }
                         .buttonStyle(IndicatorRowButtonStyle())
@@ -421,9 +420,8 @@ extension RecordingIndicatorView {
         .foregroundStyle(StudioStyle.Indicator.foreground)
         .padding(14)
         .frame(width: size.width - 16, height: size.height - 16, alignment: .topLeading)
-        .background(StudioStyle.Indicator.background, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(StudioStyle.Indicator.accent.opacity(0.25)))
-        .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+        .background(StudioStyle.Indicator.background, in: RoundedRectangle(cornerRadius: StudioStyle.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: StudioStyle.cardRadius).strokeBorder(StudioStyle.Indicator.line))
         .frame(width: size.width, height: size.height)
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
@@ -431,7 +429,7 @@ extension RecordingIndicatorView {
     }
 }
 
-/// Green-tinted at rest; on hover a green gradient quickly fills it from the bottom.
+/// Green-tinted at rest; on hover it fills with green from the bottom.
 private struct FinishButton: View {
     let label: String
     let action: () -> Void
@@ -452,13 +450,11 @@ private struct FinishButton: View {
                 .background {
                     ZStack {
                         Circle().fill(StudioStyle.Indicator.confirm.opacity(0.18))
-                        LinearGradient(colors: [StudioStyle.Indicator.confirmLight, StudioStyle.Indicator.confirmDeep],
-                                       startPoint: .top, endPoint: .bottom)
+                        StudioStyle.Indicator.confirm
                             .scaleEffect(x: 1, y: hovering ? 1 : 0, anchor: .bottom)
                             .clipShape(Circle())
                     }
                 }
-                .shadow(color: StudioStyle.Indicator.confirm.opacity(hovering ? 0.5 : 0), radius: 5)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -505,15 +501,15 @@ private struct HoverTracker: NSViewRepresentable {
 private struct IndicatorRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(StudioStyle.Indicator.accent.opacity(configuration.isPressed ? 0.24 : 0.1),
-                        in: RoundedRectangle(cornerRadius: 8))
+            .background(configuration.isPressed ? StudioStyle.Indicator.pressed : StudioStyle.Indicator.fill,
+                        in: RoundedRectangle(cornerRadius: StudioStyle.controlRadius))
     }
 }
 
 /// The same live audio bars in the dashboard and floating indicator.
 struct StudioWaveform: View {
     let levels: [Double]
-    var color = StudioStyle.accent.opacity(0.7)
+    var color = StudioStyle.ink
 
     var body: some View {
         Canvas { context, size in
