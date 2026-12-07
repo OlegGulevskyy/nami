@@ -87,6 +87,7 @@ import SwiftUI
     func handle(_ key: TranslationKey) -> Bool {
         let translation = session.translation
         guard translation.isOpen else { return false }
+        guard !session.instructionBusy || key == .dismiss else { return true }
         switch key {
         case .insert: session.insertTranslation()
         case .copy: session.copyTranslation()

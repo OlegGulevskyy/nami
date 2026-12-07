@@ -269,9 +269,12 @@ private struct RejectingCleanup: TextProcessor {
     try await eventually { session.translation.hasTranslation }
 
     harness.engine.transcript = "more casual, use tu"
+    let controller = TranslationPanelController(session: session, takesFocus: false)
+    defer { controller.panel?.orderOut(nil) }
     session.startRecording()
     try await eventually { session.phase == .recording }
     #expect(session.recordingMode == .instruction && session.instructionBusy)
+    #expect(controller.handle(.insert) && session.translation.isOpen && harness.pasted.isEmpty)
     harness.capture.emit(seconds: 0.1)
     try await eventually { session.capturedSeconds >= 0.1 }
     session.stopRecording()
