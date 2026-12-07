@@ -251,7 +251,8 @@ struct StudioKeys: NSViewRepresentable {
             remove()
             guard let window else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
-                self?.handle(event) ?? event
+                guard let self else { return event }
+                return self.handle(event)
             }
             resigned = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window,
                                                               queue: .main) { [weak self] _ in
