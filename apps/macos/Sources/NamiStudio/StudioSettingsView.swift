@@ -1,5 +1,6 @@
 import AppKit
 import KeyboardShortcuts
+import NamiCore
 import ServiceManagement
 import SwiftUI
 
@@ -106,6 +107,24 @@ public struct StudioSettingsView: View {
                     }
                 } label: { Text(languages.first { $0.code == session.settings.language }?.name ?? session.settings.language) }
                     .preferenceMenu().accessibilityLabel("Transcription language")
+            }
+            row("Translate", subtitle: "Speak any language and Groq writes it in this one. Press ⇧⌥⌘ twice to turn it on or off.") {
+                HStack(spacing: 12) {
+                    Menu {
+                        ForEach(TranslationLanguages.targets, id: \.self) { code in
+                            Button {
+                                session.settings.translationTarget = code
+                            } label: {
+                                let name = LanguageNames.english(code) ?? code
+                                if session.settings.translationTarget == code { Label(name, systemImage: "checkmark") } else { Text(name) }
+                            }
+                        }
+                    } label: { Text(LanguageNames.english(session.settings.translationTarget) ?? session.settings.translationTarget) }
+                        .preferenceMenu().accessibilityLabel("Translate into")
+                    Toggle("Translate", isOn: $session.settings.translateEnabled)
+                        .labelsHidden().toggleStyle(StudioToggleStyle())
+                        .help("Needs a Groq key in Models. Your words are sent to Groq; nothing is pasted until you choose Insert.")
+                }
             }
             row("Screen context", subtitle: "With Groq text cleanup, read the app and the text near your cursor when recording starts, to spell names and terms. Never reads password fields or password managers.") {
                 Toggle("Screen context", isOn: $session.settings.screenContextEnabled)
@@ -342,6 +361,7 @@ public struct StudioSettingsView: View {
                     Text("To pin a destination, focus a text field and use Pin / unpin input. Your next transcript goes there. Press again to unpin.")
                     Text("Tap the right Command key twice, say what to do, then tap it once. A local model picks what to do: start, open, or message a T3 Code task, or run one of your actions. Your own words go to the agent.")
                     Text("“New task in nami: … I’ll add screenshots” opens a draft instead of sending it.").foregroundStyle(StudioStyle.accent)
+                    Text("With Translate on, a translation panel opens instead of pasting: ↩ inserts, ⌘C copies, Esc closes. Record again to say how to change it.")
                     Text("Click a shortcut to change its keys. Search, recording, and import shortcuts apply in History.")
                 }
                 .font(.system(size: 12)).frame(width: 320, alignment: .leading).padding(16)
@@ -393,6 +413,12 @@ public struct StudioSettingsView: View {
                 Label(problem, systemImage: "exclamationmark.circle")
                     .font(.system(size: 12)).foregroundStyle(.red).padding(.vertical, 8)
             }
+        }
+        section("Translate") {
+            if session.modifierShortcut.enabled {
+                row("Turn Translate on or off") { StudioKeycap(text: "⇧⌥⌘ twice") }
+            }
+            shortcutRow("Translate on / off", name: .toggleTranslate)
         }
         section("In Nami") {
             ForEach(StudioView.Page.allCases.filter { $0.shortcutKey != nil }, id: \.self) { destination in

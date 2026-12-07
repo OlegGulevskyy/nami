@@ -24,6 +24,7 @@ public final class ModifierRecordingShortcut {
     @ObservationIgnored private var resources: TapResources?
     @ObservationIgnored private var gesture = ModifierTapGesture()
     @ObservationIgnored private var commandGesture = ModifierTapGesture.command
+    @ObservationIgnored private var translateGesture = ModifierTapGesture.translate
 
     public init() {
         enabled = UserDefaults.standard.object(forKey: "modifierRecordingShortcutEnabled") as? Bool ?? true
@@ -38,6 +39,7 @@ public final class ModifierRecordingShortcut {
     public func refresh() {
         gesture.reset()
         commandGesture.reset()
+        translateGesture.reset()
         guard session != nil else { return }
         RecordingShortcuts.setStandardShortcutsEnabled(!enabled)
         guard enabled || commandTapEnabled else {
@@ -93,10 +95,14 @@ public final class ModifierRecordingShortcut {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             gesture.reset()
             commandGesture.reset()
+            translateGesture.reset()
             if let resources { CGEvent.tapEnable(tap: resources.tap, enable: true) }
             return
         }
-        guard enabled || commandTapEnabled, let session else { gesture.reset(); commandGesture.reset(); return }
+        guard enabled || commandTapEnabled, let session else {
+            gesture.reset(); commandGesture.reset(); translateGesture.reset()
+            return
+        }
         handle(type: type, flags: event.flags, time: Double(event.timestamp) / 1_000_000_000, session: session,
                dictation: enabled, command: commandTapEnabled)
     }
@@ -110,6 +116,9 @@ public final class ModifierRecordingShortcut {
             case .start: session.startRecording()
             case .stop: session.stopRecording()
             case nil: break
+            }
+            if translateGesture.handle(type: type, flags: flags, time: time, phase: session.phase) == .start {
+                session.toggleTranslate()
             }
         }
         if command {

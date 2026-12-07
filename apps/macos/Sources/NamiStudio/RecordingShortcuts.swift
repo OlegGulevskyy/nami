@@ -8,6 +8,8 @@ extension KeyboardShortcuts.Name {
     static let pinDestination = Self("pinDestination", initial: .init(.p, modifiers: [.control, .option]))
     /// Records a command for the command center instead of dictation. Unassigned: right ⌘ taps are the default.
     static let commandCenter = Self("commandCenter")
+    /// Unassigned: ⇧⌥⌘ taps are the default.
+    static let toggleTranslate = Self("toggleTranslate")
     /// Registered only while the indicator offers cancel, so Escape keeps working everywhere else.
     static let cancelRecording = Self("cancelRecording", initial: .init(.escape))
 }
@@ -15,7 +17,7 @@ extension KeyboardShortcuts.Name {
 @MainActor public enum RecordingShortcuts {
     static let names: [KeyboardShortcuts.Name] = [.toggleRecording, .startRecording, .stopRecording]
     // Stay active with ⌥⌘ taps, which only replace the recording shortcuts above.
-    static let assignable = names + [.pinDestination, .commandCenter]
+    static let assignable = names + [.pinDestination, .commandCenter, .toggleTranslate]
 
     public static func install(for session: StudioSession) {
         // One release per press avoids toggling repeatedly when a key is held.
@@ -25,6 +27,7 @@ extension KeyboardShortcuts.Name {
         KeyboardShortcuts.onKeyUp(for: .stopRecording) { [weak session] in session?.stopRecording() }
         KeyboardShortcuts.onKeyUp(for: .pinDestination) { [weak session] in session?.togglePinnedDestination() }
         KeyboardShortcuts.onKeyUp(for: .commandCenter) { [weak session] in session?.toggleCommandRecording() }
+        KeyboardShortcuts.onKeyUp(for: .toggleTranslate) { [weak session] in session?.toggleTranslate() }
         KeyboardShortcuts.removeHandler(for: .cancelRecording)
         KeyboardShortcuts.disable(.cancelRecording)
         KeyboardShortcuts.onKeyUp(for: .cancelRecording) { [weak session] in

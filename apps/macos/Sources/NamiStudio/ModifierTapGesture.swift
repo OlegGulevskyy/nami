@@ -11,6 +11,8 @@ struct ModifierTapGesture {
     static let leftCommandKey = CGEventFlags(rawValue: 0x08)
     /// Commands: the right Command key alone. Neither macOS nor apps use it by itself.
     static var command: Self { Self(target: .maskCommand, requiredKeys: rightCommandKey, excludedKeys: leftCommandKey) }
+    /// Translate on or off: the dictation chord with Shift.
+    static var translate: Self { Self(target: [.maskShift, .maskAlternate, .maskCommand]) }
 
     let target: CGEventFlags
     let requiredKeys: CGEventFlags
