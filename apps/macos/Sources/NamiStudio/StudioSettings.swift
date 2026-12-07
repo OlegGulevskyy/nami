@@ -8,6 +8,7 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     public var vocabulary = ""
     public var transcriptFont: TranscriptFont = .geist
     public var appearance: StudioAppearance = .system
+    public var recordButton: RecordButtonStyle = .pill
     public var saveAudio = false
     public var copyWhenFinished = true
     public var pasteWhenFinished = true
@@ -45,7 +46,7 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case engine, modelFolder, language, vocabulary, transcriptFont, appearance, saveAudio, copyWhenFinished, pasteWhenFinished, audioDirectory, microphoneUID, skillsFolder
+        case engine, modelFolder, language, vocabulary, transcriptFont, appearance, recordButton, saveAudio, copyWhenFinished, pasteWhenFinished, audioDirectory, microphoneUID, skillsFolder
         case cleanupEnabled, cleanupEngine, cleanupTimeoutSeconds, cleanupUseMemory, cleanupChosen, screenContextEnabled
         case quoteHighlights, translateEnabled, translationTarget, serverURL
         case cloudModels, cloudRegions
@@ -61,6 +62,8 @@ public struct StudioSettings: Codable, Equatable, Sendable {
             .flatMap(TranscriptFont.init(rawValue:)) ?? .geist
         appearance = (try values.decodeIfPresent(String.self, forKey: .appearance))
             .flatMap(StudioAppearance.init(rawValue:)) ?? .system
+        recordButton = (try values.decodeIfPresent(String.self, forKey: .recordButton))
+            .flatMap(RecordButtonStyle.init(rawValue:)) ?? .pill
         saveAudio = try values.decodeIfPresent(Bool.self, forKey: .saveAudio) ?? false
         copyWhenFinished = try values.decodeIfPresent(Bool.self, forKey: .copyWhenFinished) ?? true
         pasteWhenFinished = try values.decodeIfPresent(Bool.self, forKey: .pasteWhenFinished) ?? true
@@ -141,6 +144,13 @@ public struct StudioSettings: Codable, Equatable, Sendable {
 
 public enum StudioAppearance: String, Codable, CaseIterable, Sendable {
     case system, light, dark
+}
+
+/// The main window's record button: a labelled pill, or a plain disc.
+public enum RecordButtonStyle: String, Codable, CaseIterable, Sendable {
+    case pill, solid
+
+    var title: String { self == .pill ? "Pill" : "Solid" }
 }
 
 public enum StudioError: Error, LocalizedError {

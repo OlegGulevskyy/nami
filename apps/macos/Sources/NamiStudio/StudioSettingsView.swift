@@ -110,6 +110,11 @@ public struct StudioSettingsView: View {
                     }
                     .accessibilityLabel("Theme: \(session.settings.appearance.title)")
                 }
+                StudioRow(icon: "record.circle", title: "Record button") {
+                    StudioSegmentedPicker(label: "Record button", selection: $session.settings.recordButton,
+                                          options: RecordButtonStyle.allCases, title: \.title)
+                        .frame(width: 160)
+                }
                 StudioRow(icon: "textformat", title: "Transcript font") {
                     StudioMenu(value: session.settings.transcriptFont.title) {
                         ForEach(TranscriptFont.allCases, id: \.self) { typeface in
