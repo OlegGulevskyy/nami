@@ -576,9 +576,12 @@ private struct RecordingHistoryRow: View {
                     Label("Action · \(name)", systemImage: StudioView.Page.actions.symbol)
                         .help("This recording ran the action instead of being pasted.")
                 }.font(.system(size: 12)).foregroundStyle(StudioStyle.quiet)
-            } else if run.cleanupResult != nil || run.snippetName != nil {
+            } else if run.cleanupResult != nil || run.snippetName != nil || run.translatedTo != nil {
                 HStack(spacing: 12) {
-                    if let name = run.snippetName {
+                    if let language = run.translatedTo {
+                        Label("Translated · \(LanguageNames.english(language) ?? language)", systemImage: "translate")
+                            .help("Groq translated what you said. The original is available below.")
+                    } else if let name = run.snippetName {
                         Label("Snippet · \(name)", systemImage: StudioView.Page.snippets.symbol)
                             .help("Your words were replaced by this snippet. What you said is available below.")
                     } else if let result = run.cleanupResult, !result.succeeded {

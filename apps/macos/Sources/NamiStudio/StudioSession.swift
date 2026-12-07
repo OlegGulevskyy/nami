@@ -18,8 +18,9 @@ public enum StudioPhase: String, Sendable {
 }
 
 /// Dictation pastes what was said; a command is carried out by the command center.
+/// A translation goes to the translation panel; an instruction changes the translation on it.
 public enum RecordingMode: Sendable {
-    case dictation, command
+    case dictation, command, translation, instruction
 }
 
 public enum RecordingOutcome: String, Codable, Sendable {
@@ -53,11 +54,13 @@ public struct RecordingRun: Identifiable, Codable, Sendable {
     public var commandSummary: String?
     /// Wait from the end of the recording until speech recognition returned text, before cleanup.
     public var transcriptionSeconds: Double?
+    /// Set when `transcript` is a translation into this language; `rawTranscript` keeps what was said.
+    public var translatedTo: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, date, transcript, audioSeconds, latency, averageDB, peakDB
         case input, savedURL, engine, model, prompt, outcome
-        case rawTranscript, cleanupResult, snippetName, actionName, commandSummary, transcriptionSeconds
+        case rawTranscript, cleanupResult, snippetName, actionName, commandSummary, transcriptionSeconds, translatedTo
     }
 
     public var displayText: String {
@@ -151,6 +154,7 @@ public final class StudioSession {
     public private(set) var phase: StudioPhase = .idle
     public private(set) var recordingMode: RecordingMode = .dictation
     public let commandCenter: CommandCenter
+    public let translation: TranslateController
     public private(set) var isCleaningUp = false
     public private(set) var isPasting = false
     public private(set) var retranscribingRunID: UUID?
@@ -292,6 +296,7 @@ public final class StudioSession {
             apiKeyStore: CommandLine.arguments.contains("--snapshot") ? nil
                 : .keychain(account: debuggingDirectory.standardizedFileURL.path))
         let cleanupService = debugging.cleanupLab.service
+        self.translation = TranslateController(apiKey: { await groqKey.key() })
         self.commandCenter = CommandCenter(services: commandServices, localModel: { [weak cleanupService] in
             cleanupService?.chatModel(.qwen4)
         }, runStep: actionRunner)
@@ -359,6 +364,9 @@ public final class StudioSession {
             errorMessage = "Could not load actions. The file was kept unchanged: \(error.localizedDescription)"
         }
         refreshInput()
+        translation.onFirstTranslation = { [weak self] text, original, target, runID in
+            self?.recordTranslation(text, original: original, target: target, runID: runID)
+        }
     }
 
     /// Live integrations for the app only; tests must never pass these.
@@ -516,12 +524,32 @@ public final class StudioSession {
 
     public func startRecording(mode: RecordingMode = .dictation) {
         let requestedAt = ContinuousClock.now
-        guard !modelMaintenance, !phase.busy, !debugging.isBusy, !debugging.cleanupLab.isBusy, permissionsReady() else { return }
+        guard !modelMaintenance, !phase.busy, !debugging.isBusy, !debugging.cleanupLab.isBusy else { return }
+        var mode = mode
+        if mode == .dictation, translation.isOpen {
+            // With a translation on the panel, the shortcut says how to change it.
+            if translation.acceptsInstruction { mode = .instruction }
+            else if translation.isTranslating { return }
+            else { translation.close() }
+        }
+        if mode == .dictation, settings.translateEnabled { mode = .translation }
+        if mode == .translation, !((try? hasDictationKey(.groq)) ?? false) {
+            translation.showNotice(TranslationFailure.noKey.localizedDescription)
+            return
+        }
+        guard permissionsReady() else { return }
         debugging.stopPlayback()
         let id = begin(mode: mode), date = Date()
         status = "Starting microphone…"
         var configured = settings
-        if mode == .command {
+        if mode == .translation || mode == .instruction {
+            // Groq translates what was said; nothing is cleaned up, quoted or pasted until Insert.
+            configured.pasteWhenFinished = false
+            configured.cleanupEnabled = false
+            configured.quoteHighlights = false
+            translation.warm()
+            commandCenter.dismissCard()
+        } else if mode == .command {
             // A command is carried out, never pasted, cleaned up, or quoted.
             configured.pasteWhenFinished = false
             configured.cleanupEnabled = false
@@ -651,9 +679,11 @@ public final class StudioSession {
                 self.phase = .processing
                 self.level = 0
                 self.status = "Turning your audio into text…"
-                _ = self.archive(id: id, date: date, text: "", samples: samples, statistics: stats,
-                                 input: self.inputName, options: options, prompt: prompt, outcome: .interrupted)
-                self.saveExtraAudioIfRequested(samples, options: options, id: id)
+                if mode != .instruction {
+                    _ = self.archive(id: id, date: date, text: "", samples: samples, statistics: stats,
+                                     input: self.inputName, options: options, prompt: prompt, outcome: .interrupted)
+                    self.saveExtraAudioIfRequested(samples, options: options, id: id)
+                }
                 if !self.modelLoaded { self.status = "Waiting for the model. Your audio is kept." }
                 try await withTaskCancellationHandler {
                     try await feed.value
@@ -667,10 +697,18 @@ public final class StudioSession {
                 try self.check(id)
                 rawText = text
                 let screen = await screenContext?.value
-                if mode == .command {
+                switch mode {
+                case .command:
                     await self.completeCommand(id: id, date: date, text: text, samples: samples, statistics: stats,
                                                latency: Self.seconds(since: stop), input: self.inputName, options: options, prompt: prompt)
-                } else {
+                case .translation:
+                    self.completeTranslation(id: id, date: date, text: text, samples: samples, statistics: stats,
+                                             latency: Self.seconds(since: stop), input: self.inputName, options: options, prompt: prompt)
+                case .instruction:
+                    self.translation.instruct(text)
+                    self.status = "Rewriting the translation…"
+                    self.phase = .idle
+                case .dictation:
                     try await self.complete(id: id, date: date, text: text, samples: samples, statistics: stats,
                                   latency: Self.seconds(since: stop), input: self.inputName,
                                   options: options, prompt: prompt, paste: paste, allowsPin: true, runsActions: true,
@@ -686,8 +724,10 @@ public final class StudioSession {
                 if let issue, await self.offerMicrophoneChoice(issue, id: id) {
                     // Nothing was recorded, so there is no take to keep.
                 } else {
-                    self.keepUnfinished(id: id, date: date, samples: samples, statistics: stats,
-                                        input: self.inputName, options: options, prompt: prompt, error: error, rawText: rawText)
+                    if mode != .instruction {
+                        self.keepUnfinished(id: id, date: date, samples: samples, statistics: stats,
+                                            input: self.inputName, options: options, prompt: prompt, error: error, rawText: rawText)
+                    }
                     await self.failed(error, id: id)
                 }
             }
@@ -1099,6 +1139,108 @@ public final class StudioSession {
         selectedRunID = id
         status = summary
         phase = .idle
+    }
+
+    private func completeTranslation(id: UUID, date: Date, text: String, samples: [Float], statistics: AudioStatistics,
+                                     latency: Double, input: String, options: StudioSettings, prompt: String) {
+        let run = archive(id: id, date: date, text: text, samples: samples, statistics: statistics, latency: latency,
+                          input: input, options: options, prompt: prompt, outcome: .completed, transcriptionSeconds: latency)
+        runs.insert(run, at: 0)
+        selectedRunID = id
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            status = "No speech recognized. Listen back to check the recording."
+        } else {
+            translation.begin(original: text, source: options.language, target: options.translationTarget, runID: id)
+            status = "Translating into \(LanguageNames.english(options.translationTarget) ?? options.translationTarget)…"
+        }
+        phase = .idle
+    }
+
+    public func toggleTranslate() {
+        guard !settings.translateEnabled else {
+            settings.translateEnabled = false
+            translation.showNotice("Translate off")
+            return
+        }
+        guard (try? hasDictationKey(.groq)) ?? false else {
+            translation.showNotice(TranslationFailure.noKey.localizedDescription)
+            return
+        }
+        settings.translateEnabled = true
+        translation.showNotice("Translate on · \(TranslationLanguages.code(settings.translationTarget))")
+    }
+
+    public func retargetTranslation(_ language: String) {
+        guard TranslationLanguages.targets.contains(language) else { return }
+        settings.translationTarget = language
+        translation.retarget(language)
+    }
+
+    @discardableResult public func copyTranslation() -> Bool {
+        guard let text = finishTranslation() else { return false }
+        guard copyToClipboard(text) else { return false }
+        translation.showNotice("Copied")
+        status = "Translation copied. Paste it wherever you need it."
+        return true
+    }
+
+    public func insertTranslation() {
+        guard let text = finishTranslation() else { return }
+        let delay = translationFocusDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            await self?.deliverTranslation(text)
+        }
+    }
+
+    /// The panel gives keyboard focus back to the app underneath when it closes.
+    @ObservationIgnored var translationFocusDelay: Duration = .milliseconds(150)
+
+    private func finishTranslation() -> String? {
+        let state = translation.state
+        guard !state.isTranslating, let session = state.session, let text = state.text,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        if !state.showingOriginal {
+            recordTranslation(text, original: session.original, target: session.target, runID: translation.runID)
+        }
+        translation.close()
+        return text
+    }
+
+    private func deliverTranslation(_ text: String) async {
+        let fallback = "Couldn't insert here. Copied; paste it with ⌘V."
+        if let destination = pinnedDestination {
+            pinnedDestination = nil
+            let copied = settings.copyWhenFinished && copyToClipboard(text)
+            let result = await destination.insert(text)
+            status = result.status(app: destination.appName, copied: copied)
+            if result != .inserted {
+                if !copied { _ = copyToClipboard(text) }
+                translation.showNotice(fallback)
+            }
+            return
+        }
+        let paste = pastePreparer()
+        let copied = settings.copyWhenFinished && copyToClipboard(text)
+        let result = await paste(text, !copied)
+        status = result.status(copied: copied)
+        if result != .sent {
+            if !copied { _ = copyToClipboard(text) }
+            translation.showNotice(fallback)
+        }
+    }
+
+    private func recordTranslation(_ text: String, original: String, target: String, runID: UUID?) {
+        guard let runID, let index = runs.firstIndex(where: { $0.id == runID }) else { return }
+        let old = runs[index]
+        guard old.transcript != text || old.translatedTo != target else { return }
+        let run = RecordingRun(id: old.id, date: old.date, transcript: text, audioSeconds: old.audioSeconds,
+            latency: old.latency, averageDB: old.averageDB, peakDB: old.peakDB, input: old.input,
+            savedURL: old.savedURL, engine: old.engine, model: old.model, prompt: old.prompt,
+            outcome: old.outcome, rawTranscript: original, transcriptionSeconds: old.transcriptionSeconds,
+            translatedTo: target)
+        do { runs[index] = try historyStore.save(run) }
+        catch { errorMessage = "Could not save the translation to history: \(error.localizedDescription)" }
     }
 
     private func complete(id: UUID, date: Date, text: String, samples: [Float], statistics: AudioStatistics,
