@@ -1,4 +1,5 @@
 import AppKit
+import NamiCore
 import NamiWhisperKit
 import SwiftUI
 
@@ -53,6 +54,23 @@ struct ModelsView: View {
                                 }
                             }
                             .accessibilityLabel("Transcription language")
+                        }
+                        StudioRow(icon: "translate", title: "Translate") {
+                            StudioMenu(value: LanguageNames.english(session.settings.translationTarget) ?? session.settings.translationTarget) {
+                                ForEach(TranslationLanguages.targets, id: \.self) { code in
+                                    Button {
+                                        session.settings.translationTarget = code
+                                    } label: {
+                                        let name = LanguageNames.english(code) ?? code
+                                        if session.settings.translationTarget == code { Label(name, systemImage: "checkmark") } else { Text(name) }
+                                    }
+                                }
+                            }
+                            .accessibilityLabel("Translate into")
+                            Toggle("Translate", isOn: $session.settings.translateEnabled)
+                                .labelsHidden().toggleStyle(StudioToggleStyle())
+                                .accessibilityLabel("Translate")
+                                .help("Needs a Groq key. Your words are sent to Groq; nothing is pasted until you choose Insert.")
                         }
                         StudioToggleRow(icon: "text.cursor", title: "Screen context", isOn: $session.settings.screenContextEnabled)
                         StudioToggleRow(icon: "quote.opening", title: "Quote highlighted text", isOn: $session.settings.quoteHighlights)

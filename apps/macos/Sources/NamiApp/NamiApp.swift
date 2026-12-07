@@ -1,5 +1,6 @@
 import AppKit
 import NamiAudio
+import NamiCore
 import NamiStudio
 import SwiftUI
 
@@ -8,6 +9,7 @@ struct NamiApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var session: StudioSession
     @State private var recordingIndicator: RecordingIndicatorController?
+    @State private var translationPanel: TranslationPanelController?
     @State private var page: StudioView.Page = .dictate
 
     init() {
@@ -53,6 +55,7 @@ struct NamiApp: App {
         // Visual checks must not register shortcuts or change the user's clipboard.
         if !args.contains("--snapshot") {
             _recordingIndicator = State(initialValue: RecordingIndicatorController(session: session))
+            _translationPanel = State(initialValue: TranslationPanelController(session: session))
             RecordingShortcuts.install(for: session)
             // Groq text cleanup is the default once a Groq key is saved, unless a mode was chosen.
             session.applyCleanupDefault()
@@ -134,6 +137,15 @@ struct NamiApp: App {
                 try renderView(AnyView(RecordingIndicatorView(phase: .idle, card: card)), size: RecordingIndicatorView.size(card: card),
                                to: output.appendingPathComponent("indicator-card-\(name).png"))
             }
+            var translation = TranslationState()
+            let ticket = translation.begin(original: "мам привет, мы завтра приедем около шести", source: "ru", target: "fr")
+            try renderView(AnyView(TranslationPanelView(state: translation)),
+                           size: TranslationPanelView.size(text: translation.text ?? "", failure: nil),
+                           to: output.appendingPathComponent("translation-thinking.png"))
+            translation.receive("Coucou maman, on arrive demain vers six heures.", for: ticket)
+            try renderView(AnyView(TranslationPanelView(state: translation)),
+                           size: TranslationPanelView.size(text: translation.text ?? "", failure: nil),
+                           to: output.appendingPathComponent("translation-result.png"))
             let microphones = [AudioInputDevice(id: "built-in", name: "MacBook Pro Microphone"),
                                AudioInputDevice(id: "usb", name: "USB Audio Interface")]
             try renderView(AnyView(RecordingIndicatorView(phase: .choosingMicrophone, microphones: microphones,

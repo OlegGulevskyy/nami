@@ -28,6 +28,9 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     public var skillsFolder = ""
     /// While recording, text highlighted in other apps replaces the "this" or "that" said about it.
     public var quoteHighlights = false
+    /// Dictations are translated by Groq and shown on the translation panel instead of pasted.
+    public var translateEnabled = false
+    public var translationTarget = TranslationLanguages.defaultTarget
     /// Address of a Nami server that transcribes or cleans up instead of local models.
     public var serverURL = ""
     /// Model choices and regions are safe to persist; API keys live only in Keychain.
@@ -44,7 +47,7 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case engine, modelFolder, language, vocabulary, transcriptFont, appearance, saveAudio, copyWhenFinished, pasteWhenFinished, audioDirectory, microphoneUID, skillsFolder
         case cleanupEnabled, cleanupEngine, cleanupTimeoutSeconds, cleanupUseMemory, cleanupChosen, screenContextEnabled
-        case quoteHighlights, serverURL
+        case quoteHighlights, translateEnabled, translationTarget, serverURL
         case cloudModels, cloudRegions
     }
 
@@ -72,6 +75,9 @@ public struct StudioSettings: Codable, Equatable, Sendable {
         microphoneUID = try values.decodeIfPresent(String.self, forKey: .microphoneUID)
         skillsFolder = try values.decodeIfPresent(String.self, forKey: .skillsFolder) ?? ""
         quoteHighlights = try values.decodeIfPresent(Bool.self, forKey: .quoteHighlights) ?? false
+        translateEnabled = try values.decodeIfPresent(Bool.self, forKey: .translateEnabled) ?? false
+        translationTarget = (try values.decodeIfPresent(String.self, forKey: .translationTarget))
+            .flatMap { TranslationLanguages.targets.contains($0) ? $0 : nil } ?? TranslationLanguages.defaultTarget
         serverURL = try values.decodeIfPresent(String.self, forKey: .serverURL) ?? ""
         cloudModels = try values.decodeIfPresent([String: String].self, forKey: .cloudModels) ?? [:]
         cloudRegions = try values.decodeIfPresent([String: DictationCloudRegion].self, forKey: .cloudRegions) ?? [:]

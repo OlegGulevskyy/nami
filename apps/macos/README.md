@@ -201,6 +201,44 @@ The skills live in `Sources/NamiStudio/Resources/Skills/`. Whenever you edit one
 raise `metadata.version` in its front matter so installed copies show **Update**;
 `AgentSkillsTests` fails until the version and fingerprint are updated.
 
+## Translate
+
+Speak in any language and get a message in another one, with the same prompt,
+models and tones as Translate in Nami for iOS. Turn it on in **Models → Language →
+Translate** and choose the language to write in (French, English, Russian, German,
+Spanish or Italian). Both are remembered. Press **⇧⌥⌘ twice** to turn Translate on
+or off from any app; a short notice confirms it. With conventional shortcuts, assign
+**Translate on / off** in **Settings → Shortcuts**. Translate needs a Groq key
+(**Models**).
+
+With Translate on, the recording indicator shows the target language (**→ French**)
+instead of **Listening**. After Stop, Nami transcribes as usual, then opens a small
+panel where the indicator was instead of pasting. It shows what you said while Groq
+writes the translation, then the translation:
+
+- **RU | FR** flips between what you said and the translation (**Tab**); the menu
+  beside it translates the message into another language.
+- **Casual**, **Serious**, **Warmer**, **Joking** and **Shorter** rewrite the version on
+  screen; **↻** writes another version with the same meaning. Each rewrite becomes a
+  new version; **‹ ›** (or **←** **→**) step through them.
+- To say how to change it, record again while the panel is open (**⌥⌘ twice**, speak,
+  **⌥⌘ once**, or the 🎤 chip): "more casual, use tu". The indicator shows **Change it**.
+- **Insert** (**Return**) closes the panel and pastes into the field that has focus,
+  like a dictation; if nothing accepts it, the text is copied instead. **Copy**
+  (**⌘C**) copies and closes. **Esc** stops a rewrite, or closes the panel.
+
+The panel takes keyboard focus without bringing Nami to the front, so Return and Esc
+reach it while the app you are writing in stays in front. Click another app to type
+there; the panel stays until you close it.
+
+Groq's `openai/gpt-oss-120b` (low reasoning) translates, with `qwen/qwen3.8-27b` as a
+fallback when it is busy or down; a request gives up after 10 seconds. The first
+translation uses temperature 0.2, rewrites 0.5. Translated recordings skip text
+cleanup, snippets, actions and screen context. History keeps the translation you
+inserted or copied (or the first one), marked **Translated**, with what you said under
+**Show original**. Spoken instructions are not saved as recordings. Logs record the kind
+of request, the language, the model and the time, never the words.
+
 ## Open the recording studio
 
 Build and open the app from this directory:

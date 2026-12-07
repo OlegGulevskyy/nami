@@ -340,6 +340,14 @@ public struct StudioSettingsView: View {
                 }
             }
         }
+        StudioSection("Translate") {
+            StudioCard {
+                if session.modifierShortcut.enabled {
+                    StudioRow(title: "Turn Translate on or off") { StudioKeycap(text: "⇧⌥⌘ twice") }
+                }
+                shortcutRow("Translate on / off", name: .toggleTranslate)
+            }
+        }
         StudioSection("In Nami") {
             StudioCard {
                 ForEach(StudioView.Page.allCases.filter { $0.shortcutKey != nil }, id: \.self) { destination in

@@ -1,5 +1,6 @@
 import AppKit
 import NamiAudio
+import NamiCore
 import Observation
 import SwiftUI
 
@@ -98,6 +99,14 @@ private final class IndicatorHostingView<Content: View>: NSHostingView<Content> 
 
 extension StudioSession {
     var microphoneChoiceCount: Int { inputDevices.count + (offersSystemDefaultMicrophone ? 1 : 0) }
+
+    var listeningLabel: String? {
+        switch recordingMode {
+        case .translation: "→ " + (LanguageNames.english(settings.translationTarget) ?? TranslationLanguages.code(settings.translationTarget))
+        case .instruction: "Change it"
+        case .dictation, .command: nil
+        }
+    }
 }
 
 private struct SessionRecordingIndicator: View {
@@ -110,7 +119,8 @@ private struct SessionRecordingIndicator: View {
                                selectedMicrophone: session.settings.microphoneUID,
                                offersSystemDefault: session.offersSystemDefaultMicrophone,
                                microphoneIssue: session.microphoneIssue,
-                               command: session.recordingMode == .command, activity: session.commandCenter.activity,
+                               command: session.recordingMode == .command, label: session.listeningLabel,
+                               activity: session.commandCenter.activity,
                                card: session.phase.busy ? nil : session.commandCenter.card,
                                onChooseMicrophone: { session.chooseMicrophone($0) },
                                onFinish: { session.stopRecording() }, onCancel: { session.cancel() },
@@ -137,6 +147,8 @@ public struct RecordingIndicatorView: View {
     let microphoneIssue: String?
     /// Recording a command for the command center rather than dictation.
     let command: Bool
+    /// Replaces "Listening", such as for a message to translate.
+    let label: String?
     /// What the command center is doing, shown while it works.
     let activity: String?
     let card: CommandCard?
@@ -152,7 +164,8 @@ public struct RecordingIndicatorView: View {
     public init(phase: StudioPhase, meter: WaveformMeter? = nil, elapsed: Double = 0, cleaning: Bool = false,
                 pasting: Bool = false, destination: String? = nil, notice: String? = nil, waitingForMicrophone: Bool = false,
                 microphones: [AudioInputDevice] = [], selectedMicrophone: String? = nil, offersSystemDefault: Bool = false,
-                microphoneIssue: String? = nil, command: Bool = false, activity: String? = nil, card: CommandCard? = nil,
+                microphoneIssue: String? = nil, command: Bool = false, label: String? = nil, activity: String? = nil,
+                card: CommandCard? = nil,
                 onChooseMicrophone: @escaping (String?) -> Void = { _ in }, onFinish: @escaping () -> Void = {},
                 onCancel: @escaping () -> Void = {},
                 onCardButton: @escaping (CommandCard.Button) -> Void = { _ in }, onDismissCard: @escaping () -> Void = {},
@@ -170,6 +183,7 @@ public struct RecordingIndicatorView: View {
         self.offersSystemDefault = offersSystemDefault
         self.microphoneIssue = microphoneIssue
         self.command = command
+        self.label = label
         self.activity = activity
         self.card = card
         self.onChooseMicrophone = onChooseMicrophone
@@ -258,7 +272,7 @@ public struct RecordingIndicatorView: View {
                     Label(destination, systemImage: "pin.fill").font(.geist(13, .medium))
                         .lineLimit(1).truncationMode(.tail).layoutPriority(1)
                 } else {
-                    Text(command ? "Command" : "Listening").font(.geist(13, .medium)).lineLimit(1)
+                    Text(label ?? (command ? "Command" : "Listening")).font(.geist(13, .medium)).lineLimit(1)
                 }
             } else {
                 if phase != .processing { ProgressView().controlSize(.small).colorScheme(.dark) }

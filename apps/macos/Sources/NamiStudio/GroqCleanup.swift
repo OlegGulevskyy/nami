@@ -28,6 +28,8 @@ struct GroqCleanupClient: Sendable {
     var models: [Model] = [primary, fallback]
     var totalTimeout = Self.totalTimeout
     var primaryTimeout = Self.primaryTimeout
+    /// 0 for cleanup, which must not invent; translation rewrites use a little more.
+    var temperature = 0.0
 
     struct Reply: Sendable, Equatable {
         let text: String
@@ -70,7 +72,7 @@ struct GroqCleanupClient: Sendable {
         var body: [String: Any] = [
             "model": model.id,
             "messages": messages.map { ["role": $0.role, "content": $0.content] },
-            "temperature": 0,
+            "temperature": temperature,
             "reasoning_effort": model.reasoningEffort,
             // Reasoning models spend completion tokens thinking before they answer.
             "max_completion_tokens": maxTokens + (model.reasoningEffort == "none" ? 0 : 512),

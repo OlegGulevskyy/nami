@@ -12,6 +12,7 @@ extension StudioView.Page {
             "Your Groq API key is stored in the Keychain. Switching applies immediately.",
             "Screen context: with Groq cleanup, Nami reads the app and the text near your cursor when recording starts, to spell names and terms. It never reads password fields or password managers, uses the Accessibility permission, and isn't saved in history.",
             "Quote highlighted text replaces “this” or “that” with the text you highlight while recording. In Google Docs, Nami briefly copies the selection, then restores your clipboard.",
+            "Translate: speak any language and Groq writes it in the one you pick. A panel opens instead of pasting; nothing is pasted until you choose Insert. Press ⇧⌥⌘ twice to turn it on or off.",
         ])
         case .vocabulary: ("Vocabulary", [
             "Add names and technical terms, separated by commas or new lines. Changes save automatically and apply to your next transcription.",
@@ -44,6 +45,7 @@ extension StudioView.Page {
             "To pin a destination, focus a text field and use Pin / unpin input. Your next transcript goes there. Press again to unpin.",
             "Tap the right Command key twice, say what to do, then tap it once. A local model picks what to do: start, open, or message a T3 Code task, or run one of your actions. Your own words go to the agent.",
             "“New task in nami: … I’ll add screenshots” opens a draft instead of sending it.",
+            "With Translate on, a translation panel opens instead of pasting: ↩ inserts, ⌘C copies, Esc closes. Record again to say how to change it.",
             "Click a shortcut to change its keys. Search, recording, and import shortcuts apply on the Dictate page.",
         ])
         }
