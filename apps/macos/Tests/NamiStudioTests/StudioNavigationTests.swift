@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Testing
 @testable import NamiStudio
 
@@ -7,15 +8,46 @@ import Testing
 
     @Test func railAndSheetReachEveryPage() {
         #expect(Page.rail == [.model, .vocabulary, .snippets, .actions])
-        #expect(Page.sheetSections == [.model, .vocabulary, .snippets, .actions, .settings, .shortcuts])
+        #expect(Page.sheetSections == [.settings, .model, .vocabulary, .snippets, .actions, .shortcuts])
         #expect(Set(Page.sheetSections + [.dictate]) == Set(Page.allCases))
-        #expect(([.dictate] + Page.rail).map(\.shortcutKey) == Array("12345"))
-        #expect(Page.settings.shortcutLabel == "⌘,")
         #expect(Page.settings.railTitle == "General")
         #expect(Page.shortcuts.railTitle == "Shortcuts")
         #expect(Page.model.railTitle == "Models")
         for page in Page.allCases {
             #expect(NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil) != nil)
+        }
+    }
+
+    /// ⌘1 to ⌘6 run down the sheet's list, and the rail labels each icon with the number that opens it.
+    @Test func commandNumbersFollowTheSheetListTopToBottom() {
+        #expect((1...6).map { Page.section(forShortcut: $0) } == Page.sheetSections)
+        #expect(Page.section(forShortcut: 0) == nil && Page.section(forShortcut: 7) == nil)
+        #expect(Page.sheetSections.map(\.shortcutLabel) == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
+        #expect(Page.settings.shortcutLabel == "⌘1" && Page.shortcuts.shortcutLabel == "⌘6")
+        #expect(Page.dictate.shortcutLabel == nil)
+        for item in Page.rail + [.settings] {
+            #expect(item.shortcutNumber.flatMap(Page.section(forShortcut:)) == item)
+        }
+    }
+
+    @Test func setupFoldsOnceEveryPermissionIsGranted() {
+        func permissions(microphone: AVAuthorizationStatus = .authorized, input: Bool = true,
+                         accessibility: Bool = true) -> StudioPermissions {
+            StudioPermissions(microphoneStatus: { microphone }, inputMonitoringStatus: { input },
+                              accessibilityStatus: { accessibility }, requestAccessibility: { false },
+                              requestMicrophone: { false }, requestInputMonitoring: { false }, openSettings: { _ in false })
+        }
+        let folded = SetupFold(permissions: permissions(), expanded: false)
+        #expect(folded.showsSummary && !folded.showsPermissions)
+        let opened = SetupFold(permissions: permissions(), expanded: true)
+        #expect(opened.showsSummary && opened.showsPermissions)
+        let missing = [permissions(microphone: .denied), permissions(microphone: .notDetermined),
+                       permissions(input: false), permissions(accessibility: false)]
+        for permissions in missing {
+            for expanded in [false, true] {
+                let fold = SetupFold(permissions: permissions, expanded: expanded)
+                #expect(!fold.showsSummary && fold.showsPermissions)
+            }
         }
     }
 
@@ -109,34 +141,5 @@ import Testing
         #expect(PillMetrics.width(.dictate, compact: true, key: key) == PillMetrics.width(.dictate, compact: true, key: nil))
         #expect(PillMetrics.width(.listening, compact: false, key: key) > PillMetrics.width(.working("Thinking"), compact: false, key: key) - 20)
         #expect(LanguageChips.sourceLabel("auto") == "Auto" && LanguageChips.sourceLabel("fr") == "FR")
-    }
-
-    @Test func spaceRecordsOnlyWhileNothingTakesTyping() throws {
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 300, height: 200),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        let monitor = SpaceToRecord.MonitorView()
-        let field = NSTextView()
-        window.contentView = NSView()
-        window.contentView?.addSubview(monitor)
-        window.contentView?.addSubview(field)
-        defer { monitor.remove() }
-        func space(_ flags: NSEvent.ModifierFlags = [], repeated: Bool = false) throws -> NSEvent {
-            try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                                          windowNumber: window.windowNumber, context: nil, characters: " ",
-                                          charactersIgnoringModifiers: " ", isARepeat: repeated, keyCode: 49))
-        }
-        monitor.enabled = true
-        window.makeFirstResponder(nil)
-        #expect(monitor.handles(try space()))
-        #expect(!monitor.handles(try space(.command)))
-        #expect(!monitor.handles(try space(repeated: true)))
-        window.makeFirstResponder(field)
-        #expect(!monitor.handles(try space()))
-        window.makeFirstResponder(nil)
-        monitor.enabled = false
-        #expect(!monitor.handles(try space()))
     }
 }

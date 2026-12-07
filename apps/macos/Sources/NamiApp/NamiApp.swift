@@ -179,8 +179,10 @@ struct NamiApp: App {
                 main.settings.microphoneUID = "preview"
                 main.loadDesignPreviewHistory()
                 func renderMain(to name: String, page: StudioView.Page = .dictate, state: StageSnapshot = .resting,
-                                scroll: Double = 0, size: NSSize = NSSize(width: 1080, height: 850)) async throws {
-                    try await self.renderMain(main, to: output.appendingPathComponent(name), page: page, state: state, scroll: scroll, size: size)
+                                scroll: Double = 0, size: NSSize = NSSize(width: 1080, height: 850),
+                                commandHeld: Bool = false) async throws {
+                    try await self.renderMain(main, to: output.appendingPathComponent(name), page: page, state: state,
+                                              scroll: scroll, size: size, commandHeld: commandHeld)
                 }
                 let range = 850 - 150 - 76.0
                 try await renderMain(to: "main-start.png")
@@ -199,6 +201,9 @@ struct NamiApp: App {
                 (main.settings.translateEnabled, main.settings.translationTarget) = translate
                 try await renderMain(to: "main-settings-sheet.png", page: .settings)
                 try await renderMain(to: "main-models-sheet.png", page: .model)
+                try await renderMain(to: "main-settings-keys.png", page: .settings, commandHeld: true)
+                try await renderMain(to: "main-rail-keys.png", commandHeld: true)
+                try await renderMain(to: "main-settings-tall.png", page: .settings, size: NSSize(width: 1080, height: 2700))
                 main.settings.recordButton = .solid
                 try await renderMain(to: "main-solid.png")
                 try await renderMain(to: "main-solid-recording.png", state: .listening)
@@ -256,7 +261,7 @@ struct NamiApp: App {
     #if DEBUG
     /// The main screen as the window shows it, optionally scrolled through the history.
     @MainActor private func renderMain(_ session: StudioSession, to url: URL, page selectedPage: StudioView.Page, state: StageSnapshot,
-                                       scroll: Double, size: NSSize) async throws {
+                                       scroll: Double, size: NSSize, commandHeld: Bool) async throws {
         let content = StudioView(session: session, page: .constant(selectedPage)).stageSnapshot(state)
         let view = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
         view.appearance = NSAppearance(named: session.settings.appearance == .light ? .aqua : .darkAqua)
@@ -285,6 +290,12 @@ struct NamiApp: App {
         }
         view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
+        if commandHeld, let event = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: .command, timestamp: 0,
+                                                     windowNumber: window.windowNumber, context: nil, characters: "",
+                                                     charactersIgnoringModifiers: "", isARepeat: false, keyCode: 55) {
+            NSApp.sendEvent(event)
+            try await Task.sleep(for: .milliseconds(450))
+        }
         view.layoutSubtreeIfNeeded()
         hideScrollers(view)
         try cacheView(view, to: url)

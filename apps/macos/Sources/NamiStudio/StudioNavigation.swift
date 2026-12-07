@@ -1,4 +1,5 @@
 import AppKit
+import KeyboardShortcuts
 import SwiftUI
 
 enum RailStyle {
@@ -19,27 +20,29 @@ enum RailStyle {
 /// A slim column of icons on the window's left edge, faint until the pointer reaches it.
 struct GhostRail: View {
     @Binding var page: StudioView.Page
+    let showKeys: Bool
     @State private var hovered = false
 
     var body: some View {
         VStack(spacing: 2) {
             ForEach(StudioView.Page.rail, id: \.self) { item in
-                RailItem(item: item) { page = item }
+                RailItem(item: item, showKey: showKeys) { page = item }
             }
             Rectangle().fill(RailStyle.divider).frame(width: 22, height: 1).padding(.vertical, 4)
-            RailItem(item: .settings) { page = .settings }
+            RailItem(item: .settings, showKey: showKeys) { page = .settings }
         }
         .padding(5)
         .background(RailStyle.background, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(RailStyle.border))
-        .opacity(hovered ? 1 : 0.35)
-        .animation(.easeInOut(duration: 0.2), value: hovered)
+        .opacity(hovered || showKeys ? 1 : 0.35)
+        .animation(.easeInOut(duration: 0.2), value: hovered || showKeys)
         .onHover { hovered = $0 }
     }
 }
 
 private struct RailItem: View {
     let item: StudioView.Page
+    let showKey: Bool
     let action: () -> Void
     @State private var hovered = false
 
@@ -53,8 +56,18 @@ private struct RailItem: View {
                 .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(item.shortcutKey.map { KeyboardShortcut(KeyEquivalent($0), modifiers: .command) })
         .onHover { hovered = $0 }
+        .overlay(alignment: .leading) {
+            if let key = item.shortcutLabel {
+                KeyHint(text: key)
+                    .fixedSize()
+                    .offset(x: 44)
+                    .opacity(showKey ? 1 : 0)
+                    .animation(.easeOut(duration: 0.12), value: showKey)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .overlay(alignment: .topLeading) {
             HStack(spacing: 8) {
                 Text(item.railTitle).foregroundStyle(RailStyle.tipText)
@@ -68,7 +81,7 @@ private struct RailItem: View {
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(RailStyle.tipBorder))
             .fixedSize()
             .offset(x: 42, y: 8)
-            .opacity(hovered ? 1 : 0)
+            .opacity(hovered && !showKey ? 1 : 0)
             .animation(.easeInOut(duration: 0.12), value: hovered)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -82,6 +95,7 @@ private struct RailItem: View {
 /// Every section of Settings over the whole window, listed on the left. Esc or × closes it.
 struct SettingsSheet<Content: View>: View {
     @Binding var page: StudioView.Page
+    let showKeys: Bool
     @ViewBuilder var content: Content
 
     private var open: Bool { page != .dictate }
@@ -90,7 +104,7 @@ struct SettingsSheet<Content: View>: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(StudioView.Page.sheetSections, id: \.self) { item in
-                    SheetSectionItem(item: item, selected: page == item) { page = item }
+                    SheetSectionItem(item: item, selected: page == item, showKey: showKeys) { page = item }
                 }
                 Spacer(minLength: 0)
             }
@@ -133,22 +147,46 @@ struct SettingsSheet<Content: View>: View {
 private struct SheetSectionItem: View {
     let item: StudioView.Page
     let selected: Bool
+    let showKey: Bool
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            Text(item.railTitle)
-                .font(.geist(14))
-                .foregroundStyle(selected || hovered ? StudioStyle.strong : RailStyle.aside)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(selected ? RailStyle.asideSelected : .clear, in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(RoundedRectangle(cornerRadius: 8))
+            HStack(spacing: 8) {
+                Text(item.railTitle)
+                    .foregroundStyle(selected || hovered ? StudioStyle.strong : RailStyle.aside)
+                Spacer(minLength: 0)
+                if let key = item.shortcutLabel {
+                    KeyHint(text: key)
+                        .opacity(showKey ? 1 : 0)
+                        .animation(.easeOut(duration: 0.12), value: showKey)
+                        .accessibilityHidden(true)
+                }
+            }
+            .font(.geist(14))
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? RailStyle.asideSelected : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(item.shortcutLabel ?? "")
+    }
+}
+
+/// A section's ⌘ number, shown while ⌘ is held.
+struct KeyHint: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.geistMono(11, .medium)).foregroundStyle(StudioStyle.strong)
+            .padding(.horizontal, 5).frame(minHeight: 18)
+            .background(RailStyle.tip, in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(RailStyle.tipBorder))
     }
 }
 
@@ -171,45 +209,99 @@ private struct SheetCloseButton: View {
     }
 }
 
-/// Space starts and stops a recording while nothing that takes typing has focus.
-struct SpaceToRecord: NSViewRepresentable {
-    let enabled: Bool
-    let toggle: () -> Void
+/// Keys the whole window answers, whatever has focus: Space records, Esc backs out of a text
+/// field and then the Settings sheet, ⌘1–⌘6 open the sheet's sections, and holding ⌘ alone shows
+/// their numbers. A shortcut recorder that is listening gets every key instead.
+struct StudioKeys: NSViewRepresentable {
+    let spaceRecords: Bool
+    let sheetOpen: Bool
+    let record: () -> Void
+    let escape: () -> Void
+    let open: (StudioView.Page) -> Void
+    let commandHeld: (Bool) -> Void
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
 
     func updateNSView(_ view: MonitorView, context: Context) {
-        view.enabled = enabled
-        view.toggle = toggle
+        view.spaceRecords = spaceRecords
+        view.sheetOpen = sheetOpen
+        view.record = record
+        view.escape = escape
+        view.open = open
+        view.commandHeld = commandHeld
     }
 
     static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.remove() }
 
     final class MonitorView: NSView {
-        var enabled = false
-        var toggle: () -> Void = {}
+        var spaceRecords = false
+        var sheetOpen = false
+        var record: () -> Void = {}
+        var escape: () -> Void = {}
+        var open: (StudioView.Page) -> Void = { _ in }
+        var commandHeld: (Bool) -> Void = { _ in }
         private var monitor: Any?
+        private var resigned: NSObjectProtocol?
+
+        /// By position, so they work with any keyboard layout.
+        static let numberKeys: [UInt16: Int] = [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9]
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             remove()
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, self.handles(event) else { return event }
-                self.toggle()
-                return nil
+            guard let window else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+                self?.handle(event) ?? event
+            }
+            resigned = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window,
+                                                              queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.commandHeld(false) }
             }
         }
 
-        func handles(_ event: NSEvent) -> Bool {
-            guard enabled, event.keyCode == 49, !event.isARepeat, let window, event.window === window,
-                  event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
-            return !((window.firstResponder as? NSText)?.isEditable ?? false)
+        /// Nil when the window acted on the event.
+        func handle(_ event: NSEvent) -> NSEvent? {
+            guard let window, event.window === window, !recordingShortcut(in: window) else { return event }
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if event.type == .flagsChanged {
+                commandHeld(flags == .command)
+                return event
+            }
+            let editing = (window.firstResponder as? NSText)?.isEditable ?? false
+            if flags == .command, let number = Self.numberKeys[event.keyCode] {
+                guard let section = StudioView.Page.section(forShortcut: number) else { return event }
+                open(section)
+                return nil
+            }
+            guard flags.isEmpty else { return event }
+            switch event.keyCode {
+            case 49 where spaceRecords && !editing && !event.isARepeat:
+                record()
+                return nil
+            case 53 where editing:
+                guard sheetOpen else { return event }
+                window.makeFirstResponder(nil)
+                return nil
+            case 53:
+                // A Cancel button on the page goes first, such as the snippet editor's.
+                if sheetOpen, window.contentView?.performKeyEquivalent(with: event) == true { return nil }
+                escape()
+                return nil
+            default:
+                return event
+            }
+        }
+
+        private func recordingShortcut(in window: NSWindow) -> Bool {
+            window.firstResponder is KeyboardShortcuts.RecorderCocoa
+                || (window.firstResponder as? NSTextView)?.delegate is KeyboardShortcuts.RecorderCocoa
         }
 
         func remove() {
             if let monitor { NSEvent.removeMonitor(monitor) }
+            if let resigned { NotificationCenter.default.removeObserver(resigned) }
             monitor = nil
+            resigned = nil
         }
     }
 }

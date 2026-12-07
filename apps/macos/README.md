@@ -269,16 +269,19 @@ Record button** switches it to a plain disc. Under the button, the language chip
 spoken language and **Translate** turns translation on; when on it grows to show the target
 language, which you click to change.
 
-A faint rail on the left edge opens **Models**, **Vocabulary**, **Snippets** and **Actions**
-(**⌘2**–**⌘5**) and, below its divider, **Settings** (**⌘,**). Each opens the Settings sheet over
-the whole window on that section; its list on the left also has **General** and **Shortcuts**.
-Press **Escape**, click **×** or press **⌘1** to close it. **General** has **Setup** (permissions)
-first and **About** last; hold **Version** in About to show and copy the diagnostics of the last
-ten recordings. Each section explains itself behind the **?** button beside its title.
+A faint rail on the left edge opens **Models**, **Vocabulary**, **Snippets** and **Actions** and,
+below its divider, **Settings**. Each opens the Settings sheet over the whole window on that
+section. Its list runs **General** (**⌘1** or **⌘,**), **Models** (**⌘2**), **Vocabulary** (**⌘3**),
+**Snippets** (**⌘4**), **Actions** (**⌘5**) and **Shortcuts** (**⌘6**); hold **⌘** to see these numbers
+beside the list, or beside the rail's icons on the main screen. Press **Escape** or click **×** to
+go back to the main screen; in a text field, the first Escape leaves the field. **General** ends
+with **Setup** (permissions), folded into one **Setup complete** row once everything is allowed,
+and **About**; hold **Version** in About to show and copy the diagnostics of the last ten recordings.
+Each section explains itself behind the **?** button beside its title.
 The **Shortcuts** page contains all recording and pin-input shortcut controls, plus a
 reference for built-in app shortcuts. Click **Pin / unpin input** to assign or change
 its keys (default **⌃⌥P**). **Settings → General → Setup** shows current Microphone, Input Monitoring,
-and Accessibility access. Use **Allow…** for missing access, or **Manage…** to open the
+and Accessibility access; click **Setup complete** to unfold it. Use **Allow…** for missing access, or **Manage…** to open the
 corresponding macOS privacy pane and revoke or re-enable access. Status updates when
 you return to Nami. Revoking a required permission stops an active recording.
 

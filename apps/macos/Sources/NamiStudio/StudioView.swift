@@ -25,25 +25,14 @@ public struct StudioView: View {
 
         /// On the rail above its divider; Settings sits below it.
         static let rail: [Page] = [.model, .vocabulary, .snippets, .actions]
-        /// Listed down the left of the Settings sheet.
-        static let sheetSections: [Page] = [.model, .vocabulary, .snippets, .actions, .settings, .shortcuts]
+        /// Listed down the left of the Settings sheet, ⌘1 to ⌘6 from the top.
+        static let sheetSections: [Page] = [.settings, .model, .vocabulary, .snippets, .actions, .shortcuts]
 
-        /// Pressed with Command from anywhere in the window. ⌘1 closes the sheet.
-        /// Settings opens with the app menu's ⌘, instead.
-        var shortcutKey: Character? {
-            switch self {
-            case .dictate: "1"
-            case .model: "2"
-            case .vocabulary: "3"
-            case .snippets: "4"
-            case .actions: "5"
-            case .settings, .shortcuts: nil
-            }
-        }
+        var shortcutNumber: Int? { Page.sheetSections.firstIndex(of: self).map { $0 + 1 } }
+        var shortcutLabel: String? { shortcutNumber.map { "⌘\($0)" } }
 
-        var shortcutLabel: String? {
-            if self == .settings { return "⌘," }
-            return shortcutKey.map { "⌘\($0)" }
+        static func section(forShortcut number: Int) -> Page? {
+            sheetSections.indices.contains(number - 1) ? sheetSections[number - 1] : nil
         }
 
         var railTitle: String { settingsPage?.rawValue ?? rawValue }
@@ -65,6 +54,9 @@ public struct StudioView: View {
     @FocusState private var searchFocused: Bool
     @State private var builtPages: Set<Page> = []
     @State private var runPendingDeletion: RecordingRun.ID?
+    @State private var commandHeld = false
+    /// Each section's ⌘ number, shown once ⌘ alone has been held for a moment.
+    @State private var showKeys = false
     /// False while the window is closed. SwiftUI keeps a closed window's views and goes on
     /// updating them, and on macOS 27 selectable text created then draws upside down once the
     /// window reopens. History is built only while the window is open, so transcripts dictated
@@ -95,19 +87,17 @@ public struct StudioView: View {
             main(size: size)
                 .disabled(sheetOpen)
                 .accessibilityHidden(sheetOpen)
-            GhostRail(page: $page)
+            GhostRail(page: $page, showKeys: showKeys && !sheetOpen)
                 .padding(.leading, 12)
                 .frame(maxHeight: .infinity)
                 .accessibilityHidden(sheetOpen)
-            SettingsSheet(page: $page) { sheetPages }
+            SettingsSheet(page: $page, showKeys: showKeys && sheetOpen) { sheetPages }
                 .allowsHitTesting(sheetOpen)
                 .accessibilityHidden(!sheetOpen)
                 .zIndex(2)
-            Button("") { page = .dictate }
-                .keyboardShortcut("1", modifiers: .command)
-                .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-            SpaceToRecord(enabled: !sheetOpen && !session.permissions.needsSetup && stage.menu == nil,
-                          toggle: session.toggleRecording)
+            StudioKeys(spaceRecords: !sheetOpen && !session.permissions.needsSetup && stage.menu == nil,
+                       sheetOpen: sheetOpen, record: session.toggleRecording, escape: escape,
+                       open: { page = $0 }, commandHeld: { commandHeld = $0 })
                 .frame(width: 0, height: 0)
         }
         .frame(width: size.width, height: size.height)
@@ -144,12 +134,19 @@ public struct StudioView: View {
             recheckPermissions()
             shortcut = KeyboardShortcuts.getShortcut(for: .toggleRecording)
         }
-        .onExitCommand {
-            if stage.menu != nil { stage.menu = nil }
-            else if sheetOpen { page = .dictate }
-            else if searchVisible { closeSearch() }
-            else { session.cancel() }
+        .onExitCommand(perform: escape)
+        .task(id: commandHeld) {
+            guard commandHeld else { showKeys = false; return }
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            showKeys = true
         }
+    }
+
+    private func escape() {
+        if stage.menu != nil { stage.menu = nil }
+        else if sheetOpen { page = .dictate }
+        else if searchVisible { closeSearch() }
+        else { session.cancel() }
     }
 
     /// Pages stay built and are only hidden, so switching sections does

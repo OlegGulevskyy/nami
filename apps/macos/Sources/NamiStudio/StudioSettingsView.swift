@@ -21,6 +21,7 @@ public struct StudioSettingsView: View {
     @State private var skillConfirmation: SkillConfirmation?
     @State private var skillsError: String?
     @State private var storage: StorageUsage?
+    @State private var setupExpanded = false
 
     public init(session: StudioSession, page: Page = .general) {
         self.session = session
@@ -46,7 +47,6 @@ public struct StudioSettingsView: View {
     }
 
     @ViewBuilder private var general: some View {
-        StudioSection("Setup") { permissions }
         StudioSection("Recording") {
             StudioCard {
                 StudioRow(icon: "mic", title: "Microphone") {
@@ -187,6 +187,7 @@ public struct StudioSettingsView: View {
         } message: { confirmation in
             Text(confirmation.message)
         }
+        StudioSection("Setup") { permissions }
         StudioSection("About") {
             StudioCard {
                 VersionRow(runs: session.runs) { text in
@@ -355,14 +356,15 @@ public struct StudioSettingsView: View {
         }
         StudioSection("In Nami") {
             StudioCard {
-                ForEach(StudioView.Page.allCases.filter { $0.shortcutKey != nil }, id: \.self) { destination in
-                    StudioRow(title: "Show \(destination.rawValue)") { StudioKeycap(text: destination.shortcutLabel ?? "") }
+                ForEach(StudioView.Page.sheetSections, id: \.self) { section in
+                    StudioRow(title: "Show \(section.railTitle)") { StudioKeycap(text: section.shortcutLabel ?? "") }
                 }
+                StudioRow(title: "Show these numbers") { StudioKeycap(text: "Hold ⌘") }
                 StudioRow(title: "Open Settings") { StudioKeycap(text: "⌘,") }
                 StudioRow(title: "Search transcripts") { StudioKeycap(text: "⌘F") }
                 StudioRow(title: "Start / stop recording") { StudioKeycap(text: "⌘R") }
                 StudioRow(title: "Import audio") { StudioKeycap(text: "⌘O") }
-                StudioRow(title: "Go back / cancel") { StudioKeycap(text: "Esc") }
+                StudioRow(title: "Close Settings / cancel") { StudioKeycap(text: "Esc") }
             }
         }
     }
@@ -408,16 +410,20 @@ public struct StudioSettingsView: View {
     }
 
     @ViewBuilder private var permissions: some View {
+        let fold = SetupFold(permissions: session.permissions, expanded: setupExpanded)
         StudioCard {
-            permissionRow(.microphone, granted: session.permissions.microphone == .authorized,
-                          status: microphonePermissionStatus) {
-                Task { await session.permissions.resolveMicrophone() }
-            }
-            permissionRow(.inputMonitoring, granted: session.permissions.inputMonitoring) {
-                session.permissions.resolveInputMonitoring()
-            }
-            permissionRow(.accessibility, granted: session.permissions.accessibility) {
-                session.permissions.resolveAccessibility()
+            if fold.showsSummary { setupSummary(expanded: fold.expanded) }
+            if fold.showsPermissions {
+                permissionRow(.microphone, granted: session.permissions.microphone == .authorized,
+                              status: microphonePermissionStatus) {
+                    Task { await session.permissions.resolveMicrophone() }
+                }
+                permissionRow(.inputMonitoring, granted: session.permissions.inputMonitoring) {
+                    session.permissions.resolveInputMonitoring()
+                }
+                permissionRow(.accessibility, granted: session.permissions.accessibility) {
+                    session.permissions.resolveAccessibility()
+                }
             }
             if session.permissions.microphone == .restricted {
                 ErrorLine(message: "Microphone access is restricted on this Mac. Contact your administrator to change it.")
@@ -428,6 +434,30 @@ public struct StudioSettingsView: View {
             }
         }
         .disabled(session.permissions.requestingMicrophone)
+    }
+
+    private func setupSummary(expanded: Bool) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { setupExpanded.toggle() }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14)).foregroundStyle(StudioStyle.success)
+                    .frame(width: 18)
+                Text("Setup complete").font(.geist(14)).foregroundStyle(StudioStyle.ink)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(StudioStyle.quiet)
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+            }
+            .rowFrame()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .cardRow()
+        .accessibilityLabel("Setup complete")
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .accessibilityHint("Shows Microphone, Input Monitoring and Accessibility")
     }
 
     private var microphonePermissionStatus: String? {
@@ -522,6 +552,20 @@ public struct StudioSettingsView: View {
         } catch { loginError = "Could not update login settings. \(error.localizedDescription)" }
         loginStatus = SMAppService.mainApp.status
     }
+}
+
+/// Setup folds into one row once every permission is granted, and opens again when one is missing.
+struct SetupFold: Equatable {
+    let complete: Bool
+    let expanded: Bool
+
+    @MainActor init(permissions: StudioPermissions, expanded: Bool) {
+        complete = !permissions.needsSetup
+        self.expanded = expanded
+    }
+
+    var showsSummary: Bool { complete }
+    var showsPermissions: Bool { !complete || expanded }
 }
 
 private enum SkillConfirmation {

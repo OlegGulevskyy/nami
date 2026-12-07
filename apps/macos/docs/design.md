@@ -80,7 +80,7 @@ paths). Multi-line text uses a `TextEditor` with `.studioEditor()`.
 
 ## Before you finish
 
-- Add the page to `StudioView.Page`, `Page.sheetSections` and, if it gets a ⌘ number, `Page.rail`.
+- Add the page to `StudioView.Page` and `Page.sheetSections`, whose order sets its ⌘ number, and to `Page.rail` for an icon on the rail.
 - Check it in light **and** dark mode, and in the 760 pt minimum window width.
   Render it offscreen from a temporary test with `NSHostingView` and
   `cacheDisplay`. Don't launch the app for this, and delete the test afterwards.
