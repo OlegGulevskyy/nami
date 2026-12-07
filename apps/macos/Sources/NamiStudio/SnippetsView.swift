@@ -5,49 +5,42 @@ import SwiftUI
 struct SnippetsView: View {
     @Bindable var session: StudioSession
     @State private var pendingDelete: Snippet?
-    @State private var showingHelp = false
     /// The one snippet being edited. Changes apply only on Save; a new snippet is added then.
     @State private var draft: Snippet?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: StudioStyle.sectionSpacing) {
                 if session.snippetsLoadFailed, let error = session.errorMessage {
-                    Label(error, systemImage: "exclamationmark.circle")
-                        .font(.system(size: 12)).foregroundStyle(.red).textSelection(.enabled)
+                    ErrorLine(message: error)
                 }
-                HStack(spacing: 12) {
-                    Text("Trigger words").font(.system(size: 15))
+                StudioSection("Trigger words") {
                     TextField("Off", text: $session.snippets.triggerWord)
-                        .snippetField().frame(width: 260)
+                        .studioInput()
                         .accessibilityLabel("Trigger words")
-                    Spacer(minLength: 8)
-                    Button { showingHelp.toggle() } label: {
-                        Label("How it works", systemImage: "questionmark.circle")
-                    }
-                    .buttonStyle(.plain).preferenceControl()
-                    .popover(isPresented: $showingHelp, arrowEdge: .bottom) { help }
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    StudioSectionHeader(title: "Snippets").padding(.bottom, 4)
-                    ForEach(session.snippets.snippets) { snippet in
-                        if draft?.id == snippet.id { editor } else { row(snippet) }
-                        StudioStyle.divider
-                    }
-                    if let draft, !session.snippets.snippets.contains(where: { $0.id == draft.id }) {
-                        editor
-                        StudioStyle.divider
-                    }
-                    Button { draft = Snippet() } label: { Label("Add snippet", systemImage: "plus") }
-                        .buttonStyle(.plain).preferenceControl().padding(.top, 16)
+                StudioSection(title: "Snippets") {
+                    Text("\(session.snippets.snippets.count)").font(.geistMono(12)).foregroundStyle(StudioStyle.quiet)
+                        .accessibilityHidden(true)
+                } content: {
+                    StudioCard {
+                        ForEach(session.snippets.snippets) { snippet in
+                            if draft?.id == snippet.id { editor } else { row(snippet) }
+                        }
+                        if let draft, !session.snippets.snippets.contains(where: { $0.id == draft.id }) {
+                            editor
+                        }
+                        Button { draft = Snippet() } label: {
+                            RowLabel(icon: "plus", title: "Add snippet").rowFrame()
+                        }
+                        .buttonStyle(StudioRowButtonStyle())
+                        .cardRow()
                         .disabled(draft != nil)
+                    }
                 }
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 40)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .studioPageColumn()
         }
-        .font(.system(size: 15)).foregroundStyle(StudioStyle.ink)
         .confirmationDialog("Delete this snippet?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { snippet in
             Button("Delete", role: .destructive) { session.snippets.snippets.removeAll { $0.id == snippet.id } }
@@ -58,50 +51,51 @@ struct SnippetsView: View {
 
     private func row(_ snippet: Snippet) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(snippet.spokenPhrases.isEmpty ? snippet.title : snippet.spokenPhrases.joined(separator: ", "))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.geist(14, .medium)).foregroundStyle(StudioStyle.ink)
                 Text(snippet.template.isEmpty ? "No text" : snippet.template)
-                    .font(.system(size: 14)).foregroundStyle(StudioStyle.quiet).lineLimit(3)
+                    .font(.geist(13)).foregroundStyle(StudioStyle.quiet).lineLimit(3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 14) {
+            HStack(spacing: 2) {
                 Button { draft = snippet } label: { Image(systemName: "pencil") }
                     .help("Edit snippet").accessibilityLabel("Edit \(snippet.title)")
                 Button { pendingDelete = snippet } label: { Image(systemName: "trash") }
                     .help("Delete snippet").accessibilityLabel("Delete \(snippet.title)")
             }
-            .buttonStyle(.plain).foregroundStyle(StudioStyle.quiet)
+            .buttonStyle(.studioIcon)
             .disabled(draft != nil)
         }
-        .padding(.vertical, 12)
+        .padding(.horizontal, StudioStyle.rowPadding).padding(.vertical, 10)
+        .cardRow()
     }
 
     private var editor: some View {
         let phrases = Binding { draft?.phrases ?? "" } set: { draft?.phrases = $0 }
         let template = Binding { draft?.template ?? "" } set: { draft?.template = $0 }
-        return VStack(alignment: .leading, spacing: 10) {
-            TextField("Phrases, separated by commas", text: phrases).snippetField()
+        return VStack(alignment: .leading, spacing: 8) {
+            TextField("Phrases, separated by commas", text: phrases).studioInput()
                 .accessibilityLabel("Phrases")
             TextEditor(text: template)
-                .font(.system(size: 14)).lineSpacing(4).scrollContentBackground(.hidden)
-                .padding(6).frame(height: 76)
-                .background(StudioStyle.paper, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(StudioStyle.line))
+                .studioEditor()
+                .frame(height: 76)
                 .accessibilityLabel("Snippet text")
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel") { draft = nil }
-                    .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(StudioStyle.quiet)
+                    .buttonStyle(.studioSecondary)
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: saveDraft)
-                    .buttonStyle(.plain).preferenceControl()
+                    .buttonStyle(.studioPrimary)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(draft?.spokenPhrases.isEmpty != false)
                     .help("Save (⌘Return)")
             }
         }
-        .padding(.vertical, 12)
+        .padding(StudioStyle.rowPadding)
+        .background(StudioStyle.paper)
+        .cardRow()
     }
 
     private func saveDraft() {
@@ -113,29 +107,5 @@ struct SnippetsView: View {
             session.snippets.snippets.append(draft)
         }
         self.draft = nil
-    }
-
-    private var help: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("How snippets work").font(.system(size: 13, weight: .semibold))
-            Text("Say a trigger word, one of a snippet’s phrases, then the details. Nami pastes the snippet’s text instead of your words.")
-            Text("“free env snippet for Excel add-in, Users API”")
-                .foregroundStyle(StudioStyle.accent)
-            Text("Phrases are separated by commas. In the text, {{ }} marks where details go, e.g. {{apps}}. One placeholder gets every detail, joined with commas; several are filled in order.")
-            Text("Matching is word for word, not translated: for each language, add a trigger word and phrases as you say them, e.g. “snippet, сниппет”.")
-            Text("Recordings without a trigger word are pasted as usual. Leave it empty to turn snippets off.")
-        }
-        .font(.system(size: 12)).foregroundStyle(StudioStyle.ink)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: 320, alignment: .leading).padding(16)
-    }
-}
-
-private extension View {
-    func snippetField() -> some View {
-        textFieldStyle(.plain).font(.system(size: 14))
-            .padding(.horizontal, 10).frame(minHeight: 32)
-            .background(StudioStyle.paper, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(StudioStyle.line))
     }
 }
