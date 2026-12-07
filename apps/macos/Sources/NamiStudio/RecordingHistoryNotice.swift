@@ -45,6 +45,7 @@ extension RecordingRun {
 struct RecordingHistoryText: View {
     let run: RecordingRun
     let transcriptFont: Font
+    var text: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -66,7 +67,7 @@ struct RecordingHistoryText: View {
             }
             if run.hasTranscript {
                 if run.historyNotice != nil { StudioStyle.divider }
-                Text(run.transcript)
+                Text(text ?? run.transcript)
                     .font(transcriptFont).foregroundStyle(StudioStyle.ink)
                     .lineSpacing(6).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)

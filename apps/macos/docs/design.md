@@ -15,7 +15,7 @@ The tokens and fonts are in `StudioStyle.swift`.
   nothing else. Leave out intro paragraphs, subtitles under labels, hints under
   fields, and example placeholder text.
 - **Put explanations behind one click.** A page's explanation goes in
-  `StudioView.Page.help` (`StudioHelp.swift`). The header shows it as a
+  `StudioView.Page.help` (`StudioHelp.swift`). The Settings sheet shows it beside the title as a
   `questionmark.circle` button that opens a popover of about 320 pt: a title and
   three to five short sentences. Don't rely on hover tooltips to explain things.
 - **Lists are read-only until you choose Edit.** Rows show their content as
@@ -80,7 +80,7 @@ paths). Multi-line text uses a `TextEditor` with `.studioEditor()`.
 
 ## Before you finish
 
-- Add the page to `StudioView.Page`. The sidebar order sets its ⌘ number.
+- Add the page to `StudioView.Page`, `Page.sheetSections` and, if it gets a ⌘ number, `Page.rail`.
 - Check it in light **and** dark mode, and in the 760 pt minimum window width.
   Render it offscreen from a temporary test with `NSHostingView` and
   `cacheDisplay`. Don't launch the app for this, and delete the test afterwards.

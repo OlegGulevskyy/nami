@@ -84,7 +84,7 @@ archive. It cannot reconstruct prompts from runs made before this feature.
 
 ## Snippets
 
-Open **Snippets** in the sidebar (**⌘4**) to save text you dictate often. Each
+Open **Snippets** from the rail on the window's left edge (**⌘4**) to save text you dictate often. Each
 snippet has comma-separated phrases and text with `{{…}}` placeholders; the first
 phrase names it in history. Say the trigger word (default `snippet`, editable on
 the page), one of the snippet's phrases, then the details. Snippets are read-only
@@ -137,7 +137,7 @@ teaches coding agents to create snippets with it; see [Agent skills](#agent-skil
 
 ## Actions
 
-Open **Actions** in the sidebar (**⌘5**) to do something on this Mac by voice
+Open **Actions** from the rail on the window's left edge (**⌘5**) to do something on this Mac by voice
 instead of pasting. Each action has comma-separated phrases and one or more steps,
 run in order: open a link, app, file, or folder (links, files, and folders can
 open in a chosen app), run a Shortcut, or run a shell command. For example, the
@@ -251,8 +251,8 @@ After building once, double-click `.build/Nami.app` in Finder, or run
 `open .build/Nami.app`. No CLI recording commands are needed.
 
 On every launch, Nami checks **Microphone** and **Input Monitoring** access. If either
-is missing, a **Setup** checklist covers the Dictate page until both are allowed. The
-sidebar stays available, including Settings and its Setup section. Use
+is missing, a **Setup** checklist covers the main screen until both are allowed. The
+rail stays available, including Settings and its Setup section. Use
 **Allow…** beside Microphone to trigger the macOS prompt before any model loads. If access
 was denied, **Open Settings…** takes you to the microphone privacy settings.
 **Allow Input Monitoring…** requests shortcut access and opens its privacy settings
@@ -261,12 +261,20 @@ can click **Check again**. Follow any macOS prompt to quit and reopen the app. I
 rebuilt app still shows missing access, switch its permission off and on and reopen
 Nami. Recording shortcuts and audio import cannot bypass this setup.
 
-The sidebar lists **Dictate**, **Models**, **Vocabulary**, **Snippets**, and **Actions** at the
-top (**⌘1**–**⌘5**), with **Settings** (**⌘,**) at the bottom. Dictate holds the record button
-and the recording history. Settings switches between **General** and **Shortcuts** with tabs in
-its header. **General** has **Setup** (permissions) first and **About** last; hold **Version** in
-About to show and copy the diagnostics of the last ten recordings. Each page explains itself
-behind the **?** button in its header.
+The main screen is the waveform, the record button and the language chips, with your history
+underneath. Scroll down and they shrink into a header while the history scrolls up; scrolling
+over the waveform works too. Press **Space** to start or stop a recording when no text field has
+focus. The record button is a labelled pill by default; **Settings → General → Appearance →
+Record button** switches it to a plain disc. Under the button, the language chip picks the
+spoken language and **Translate** turns translation on; when on it grows to show the target
+language, which you click to change.
+
+A faint rail on the left edge opens **Models**, **Vocabulary**, **Snippets** and **Actions**
+(**⌘2**–**⌘5**) and, below its divider, **Settings** (**⌘,**). Each opens the Settings sheet over
+the whole window on that section; its list on the left also has **General** and **Shortcuts**.
+Press **Escape**, click **×** or press **⌘1** to close it. **General** has **Setup** (permissions)
+first and **About** last; hold **Version** in About to show and copy the diagnostics of the last
+ten recordings. Each section explains itself behind the **?** button beside its title.
 The **Shortcuts** page contains all recording and pin-input shortcut controls, plus a
 reference for built-in app shortcuts. Click **Pin / unpin input** to assign or change
 its keys (default **⌃⌥P**). **Settings → General → Setup** shows current Microphone, Input Monitoring,
@@ -293,12 +301,13 @@ you return to Nami. Revoking a required permission stops an active recording.
    recording with a shortcut from another app, Nami also **pastes at your cursor**
    after you allow Accessibility. Turn off **Copy when finished** to keep your previous
    clipboard while still pasting automatically. You can **Listen** to the captured audio or use **Copy** again.
-   **Import audio** lets you transcribe an existing recording without a microphone.
-   Transcripts are grouped by day. Click the search icon or press **⌘F** to search;
-   hover a transcript for playback, or use its context menu. **⌘R** starts/stops recording.
+   **Import audio** (the arrow icon at the right of the history's first line, or **⌘O**) lets
+   you transcribe an existing recording without a microphone. Transcripts are grouped by day.
+   Click the search icon beside it or press **⌘F** to search. Hover a transcript for **Copy**,
+   **Listen** and, for translations, **Show original**; right-click it for everything else.
+   **⌘R** starts/stops recording.
 
-Hover a history item and click **Re-transcribe** (the circular arrow beside the
-trash icon) to recognize its saved audio again with the current model, vocabulary,
+Right-click a history item and choose **Re-transcribe recording** to recognize its saved audio again with the current model, vocabulary,
 and cleanup settings. It updates the same item, keeping its original date and
 audio. Failed, interrupted, and cancelled recordings can also be retried. The
 previous transcript stays intact if a retry fails or is cancelled. Re-transcribing
@@ -353,14 +362,13 @@ pointer, above the Dock, even while Nami is in the background or minimized.
 It briefly shows **Getting ready…** while the microphone opens, a dot-matrix waveform that
 follows your voice and a timer while **Listening**, then **Transcribing…** with orbiting
 lights until the final text is ready (and copied/pasted, if enabled). The waveform is the
-one from Nami for iOS; the Dictate page shows it too, above the record button. While listening, click **×** in the
+one from Nami for iOS; the main screen shows it too, above the record button. While listening, click **×** in the
 capsule or press **Escape** in any app to cancel; the audio is kept in the history. It
 never takes keyboard focus and disappears after completion, failure, or cancellation. Keep Nami running to use
 the global shortcuts.
 
-Open **Settings → Shortcuts** (**⌘,**), or click the shortcut under the
-record button on Dictate. Use **Dictate** in the sidebar or **Escape** to
-return to recording history. Click **Allow Input Monitoring…**, enable **Nami** in **System Settings →
+Open **Settings → Shortcuts** from the Settings sheet (**⌘,**). Press **Escape** to
+return to the main screen. Click **Allow Input Monitoring…**, enable **Nami** in **System Settings →
 Privacy & Security → Input Monitoring**, and reopen Nami if macOS requests it.
 The status changes to **Ready in any app while Nami is running** when the
 listener is active. The listener is passive: it does not consume input or read

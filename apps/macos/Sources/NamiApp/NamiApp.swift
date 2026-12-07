@@ -168,6 +168,47 @@ struct NamiApp: App {
             #if DEBUG
             if args.contains("--design-preview") {
                 session.loadDesignPreviewHistory()
+                let main = StudioSession(project: session.project,
+                    historyDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("nami-preview-" + UUID().uuidString),
+                    permissions: StudioPermissions(microphoneStatus: { .authorized }, inputMonitoringStatus: { true },
+                        accessibilityStatus: { true }, requestAccessibility: { false },
+                        requestMicrophone: { false }, requestInputMonitoring: { false }, openSettings: { _ in false }),
+                    pastePreparer: { { _, _ in .targetUnavailable } }, captureBuilder: StudioSession.systemCapture,
+                    inputDevicesProvider: { [] }, clipboardWriter: { _ in true })
+                main.loadDesignPreviewHistory()
+                func renderMain(to name: String, page: StudioView.Page = .dictate, state: StageSnapshot = .resting,
+                                scroll: Double = 0, size: NSSize = NSSize(width: 1080, height: 850)) async throws {
+                    try await self.renderMain(main, to: output.appendingPathComponent(name), page: page, state: state, scroll: scroll, size: size)
+                }
+                let range = 850 - 150 - 76.0
+                try await renderMain(to: "main-start.png")
+                try await renderMain(to: "main-scrolled.png", scroll: range)
+                try await renderMain(to: "main-scrolled-more.png", scroll: range + 160)
+                try await renderMain(to: "main-recording.png", state: .listening)
+                try await renderMain(to: "main-recording-scrolled.png", state: .listening, scroll: range)
+                try await renderMain(to: "main-thinking.png", state: .thinking)
+                let translate = (main.settings.translateEnabled, main.settings.translationTarget)
+                main.settings.translateEnabled = true
+                main.settings.translationTarget = "fr"
+                try await renderMain(to: "main-translate.png")
+                try await renderMain(to: "main-translate-scrolled.png", scroll: range)
+                (main.settings.translateEnabled, main.settings.translationTarget) = translate
+                try await renderMain(to: "main-settings-sheet.png", page: .settings)
+                try await renderMain(to: "main-models-sheet.png", page: .model)
+                main.settings.recordButton = .solid
+                try await renderMain(to: "main-solid.png")
+                try await renderMain(to: "main-solid-recording.png", state: .listening)
+                try await renderMain(to: "main-solid-scrolled.png", scroll: range)
+                main.settings.recordButton = .pill
+                try await renderMain(to: "main-compact.png", size: NSSize(width: 760, height: 600))
+                main.settings.translateEnabled = true
+                try await renderMain(to: "main-compact-scrolled.png", scroll: 600 - 150 - 76, size: NSSize(width: 760, height: 600))
+                main.settings.translateEnabled = false
+                let appearance = main.settings.appearance
+                main.settings.appearance = .light
+                try await renderMain(to: "main-light.png")
+                try await renderMain(to: "main-light-scrolled.png", scroll: range)
+                main.settings.appearance = appearance
                 try render(to: output.appendingPathComponent("history.png"))
                 try render(to: output.appendingPathComponent("history-compact.png"), size: NSSize(width: 760, height: 600))
                 try render(to: output.appendingPathComponent("settings-compact.png"), page: .settings, size: NSSize(width: 800, height: 720))
@@ -207,6 +248,40 @@ struct NamiApp: App {
         let content = AnyView(StudioView(session: session, page: .constant(selectedPage)))
         try renderView(content, size: size, to: url)
     }
+
+    #if DEBUG
+    /// The main screen as the window shows it, optionally scrolled through the history.
+    @MainActor private func renderMain(_ session: StudioSession, to url: URL, page selectedPage: StudioView.Page, state: StageSnapshot,
+                                       scroll: Double, size: NSSize) async throws {
+        let content = StudioView(session: session, page: .constant(selectedPage)).stageSnapshot(state)
+        let view = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
+        view.appearance = NSAppearance(named: session.settings.appearance == .light ? .aqua : .darkAqua)
+        view.frame = NSRect(origin: .zero, size: size)
+        view.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        if scroll > 0, let scrollView = largestScrollView(in: view) {
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: scroll))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
+        view.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        view.layoutSubtreeIfNeeded()
+        try cacheView(view, to: url)
+    }
+
+    @MainActor private func largestScrollView(in view: NSView) -> NSScrollView? {
+        var best: NSScrollView?
+        func visit(_ view: NSView) {
+            if let scrollView = view as? NSScrollView, !scrollView.isHidden,
+               scrollView.frame.width * scrollView.frame.height > (best.map { $0.frame.width * $0.frame.height } ?? 0) {
+                best = scrollView
+            }
+            view.subviews.forEach(visit)
+        }
+        visit(view)
+        return best
+    }
+    #endif
 
     @MainActor private func renderView(_ content: AnyView, size: NSSize, to url: URL) throws {
         let view = NSHostingView(rootView: content.frame(width: size.width, height: size.height))

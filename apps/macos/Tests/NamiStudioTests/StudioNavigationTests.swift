@@ -1,0 +1,109 @@
+import AppKit
+import Testing
+@testable import NamiStudio
+
+@MainActor struct StudioNavigationTests {
+    typealias Page = StudioView.Page
+
+    @Test func railAndSheetReachEveryPage() {
+        #expect(Page.rail == [.model, .vocabulary, .snippets, .actions])
+        #expect(Page.sheetSections == [.model, .vocabulary, .snippets, .actions, .settings, .shortcuts])
+        #expect(Set(Page.sheetSections + [.dictate]) == Set(Page.allCases))
+        #expect(([.dictate] + Page.rail).map(\.shortcutKey) == Array("12345"))
+        #expect(Page.settings.shortcutLabel == "⌘,")
+        #expect(Page.settings.railTitle == "General")
+        #expect(Page.shortcuts.railTitle == "Shortcuts")
+        #expect(Page.model.railTitle == "Models")
+        for page in Page.allCases {
+            #expect(NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil) != nil)
+        }
+    }
+
+    @Test func stageMorphsIntoTheHeaderAlongTheScroll() {
+        let size = CGSize(width: 1080, height: 850)
+        let start = StageLayout(size: size, offset: 0, button: .pill) { $0 ? 120 : 200 }
+        #expect(start.progress == 0)
+        #expect(start.stageHeight == 700)
+        #expect(start.wave.width == 1080)
+        #expect(start.wave.height == 230)
+        #expect(start.wave.midX == 540)
+        #expect(start.button.height == 54 && start.button.width == 200 && start.button.midX == 540)
+        #expect(start.chipsCenter.x == 540 && start.chipsScale == 1)
+        #expect(start.hintOpacity == 1 && start.cueOpacity == 1)
+        // The waveform, button and chips stack in the middle of the window above the history's peek.
+        #expect(start.wave.maxY + 26 == start.button.minY)
+        #expect(start.button.maxY + 22 + 17 == start.chipsCenter.y)
+
+        let end = StageLayout(size: size, offset: start.scrollRange, button: .pill) { $0 ? 120 : 200 }
+        #expect(end.progress == 1 && end.stageHeight == 76)
+        #expect(end.wave.width == 360 && end.wave.height == 42 && end.wave.midY == 38)
+        #expect(end.wave.midX == 512)
+        #expect(end.compactPill && end.button.height == 36 && end.button.width == 120)
+        #expect(end.button.minX == end.wave.maxX + 18 && end.button.midY == 38)
+        #expect(end.chipsCenter == CGPoint(x: 190, y: 38) && end.chipsScale == 0.92)
+        #expect(end.hintOpacity == 0 && end.cueOpacity == 0)
+
+        let past = StageLayout(size: size, offset: start.scrollRange + 500, button: .pill) { _ in 120 }
+        #expect(past.progress == 1)
+        let middle = StageLayout(size: size, offset: start.scrollRange / 2, button: .pill) { _ in 120 }
+        #expect(middle.eased == 0.5 && middle.wave.width == (1080 + 360) / 2)
+        let early = StageLayout(size: size, offset: start.scrollRange * 0.25, button: .pill) { _ in 120 }
+        #expect(early.eased == 0.125 && !early.compactPill)
+    }
+
+    @Test func solidButtonIsARoundDiscThatShrinksToFortyPoints() {
+        let size = CGSize(width: 1080, height: 850)
+        let start = StageLayout(size: size, offset: 0, button: .solid) { _ in 999 }
+        #expect(start.button.width == 88 && start.button.height == 88)
+        let end = StageLayout(size: size, offset: start.scrollRange, button: .solid) { _ in 999 }
+        #expect(end.button.width == 40 && end.button.height == 40 && !end.compactPill)
+        let narrow = StageLayout(size: CGSize(width: 600, height: 700), offset: 0, button: .solid) { _ in 999 }
+        #expect(narrow.narrow && narrow.button.width == 76 && narrow.wave.height == 160)
+    }
+
+    @Test func pillSaysWhatTheSessionIsDoing() {
+        #expect(PillContent.of(phase: .idle, awaitingMicrophone: false) == .dictate)
+        #expect(PillContent.of(phase: .failed, awaitingMicrophone: false) == .dictate)
+        #expect(PillContent.of(phase: .recording, awaitingMicrophone: false) == .listening)
+        #expect(PillContent.of(phase: .recording, awaitingMicrophone: true) == .working("Getting ready"))
+        #expect(PillContent.of(phase: .processing, awaitingMicrophone: false) == .working("Thinking"))
+        #expect(PillContent.of(phase: .processing, awaitingMicrophone: false).waveMode == .thinking)
+        #expect(PillContent.listening.waveMode == .listening)
+        #expect(PillContent.dictate.waveMode == .idle)
+        let key = "⌥⌘ ×2"
+        let full = PillMetrics.width(.dictate, compact: false, key: key)
+        #expect(full > PillMetrics.width(.dictate, compact: false, key: nil))
+        #expect(PillMetrics.width(.dictate, compact: true, key: key) == PillMetrics.width(.dictate, compact: true, key: nil))
+        #expect(PillMetrics.width(.listening, compact: false, key: key) > PillMetrics.width(.working("Thinking"), compact: false, key: key) - 20)
+        #expect(LanguageChips.sourceLabel("auto") == "Auto" && LanguageChips.sourceLabel("fr") == "FR")
+    }
+
+    @Test func spaceRecordsOnlyWhileNothingTakesTyping() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 300, height: 200),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let monitor = SpaceToRecord.MonitorView()
+        let field = NSTextView()
+        window.contentView = NSView()
+        window.contentView?.addSubview(monitor)
+        window.contentView?.addSubview(field)
+        defer { monitor.remove() }
+        func space(_ flags: NSEvent.ModifierFlags = [], repeated: Bool = false) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                          windowNumber: window.windowNumber, context: nil, characters: " ",
+                                          charactersIgnoringModifiers: " ", isARepeat: repeated, keyCode: 49))
+        }
+        monitor.enabled = true
+        window.makeFirstResponder(nil)
+        #expect(monitor.handles(try space()))
+        #expect(!monitor.handles(try space(.command)))
+        #expect(!monitor.handles(try space(repeated: true)))
+        window.makeFirstResponder(field)
+        #expect(!monitor.handles(try space()))
+        window.makeFirstResponder(nil)
+        monitor.enabled = false
+        #expect(!monitor.handles(try space()))
+    }
+}

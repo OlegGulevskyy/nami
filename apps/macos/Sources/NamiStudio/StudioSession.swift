@@ -1509,6 +1509,13 @@ extension StudioSession {
                          input: "Design preview", savedURL: nil, engine: "whisperkit", model: "Preview",
                          prompt: "", samples: [])
         }
+        var translated = RecordingRun(id: UUID(), date: calendar.date(bySettingHour: 10, minute: 31, second: 0, of: today)!,
+                                      transcript: "Coucou ! Les petits ont hâte de vous voir samedi, on arrive vers midi.",
+                                      audioSeconds: 6, latency: 0.9, averageDB: -20, peakDB: -6, input: "Design preview",
+                                      savedURL: nil, engine: "whisperkit", model: "Preview", prompt: "", samples: [])
+        translated.rawTranscript = "Hi! The kids can’t wait to see you on Saturday, we’ll arrive around noon."
+        translated.translatedTo = "fr"
+        runs.insert(translated, at: 1)
         if includeIssues {
             let issues: [(RecordingOutcome, String)] = [
                 (.failed, ""),
