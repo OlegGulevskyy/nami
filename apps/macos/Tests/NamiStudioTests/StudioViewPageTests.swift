@@ -41,7 +41,7 @@ import NamiAudio
 
     show(.vocabulary)
     let editor = try #require(vocabularyEditors(in: host).first)
-    show(.history)
+    show(.dictate)
     // Hidden, not torn down, and not refreshed while hidden.
     #expect(vocabularyEditors(in: host).contains { $0 === editor })
     #expect(inputRefreshes.value == startupRefreshes + 1)

@@ -7,10 +7,6 @@ struct RecordingHistoryNotice {
     let detail: String
     let symbol: String
     let needsAttention: Bool
-
-    static let ink = Color(light: (0.49, 0.25, 0.12), dark: (0.945, 0.753, 0.608))
-    static let background = Color(light: (0.985, 0.948, 0.905), dark: (0.196, 0.145, 0.106))
-    static let border = Color(light: (0.86, 0.72, 0.58), dark: (0.478, 0.337, 0.231))
 }
 
 extension RecordingRun {
@@ -55,14 +51,15 @@ struct RecordingHistoryText: View {
             if let notice = run.historyNotice {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: notice.symbol)
-                        .font(.system(size: 15)).padding(.top, 1)
+                        .font(.system(size: 13)).padding(.top, 1)
+                        .foregroundStyle(notice.needsAttention ? StudioStyle.destructive : StudioStyle.quiet)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(notice.title).font(.system(size: 13, weight: .semibold))
-                        Text(notice.detail).font(.system(size: 12)).lineSpacing(3)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(notice.title).font(.geist(13, .semibold))
+                            .foregroundStyle(notice.needsAttention ? StudioStyle.destructive : StudioStyle.quiet)
+                        Text(notice.detail).font(.geist(12)).foregroundStyle(StudioStyle.quiet).lineSpacing(2)
                     }
                 }
-                .foregroundStyle(notice.needsAttention ? RecordingHistoryNotice.ink : StudioStyle.quiet)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Nami status: \(notice.title). \(notice.detail)")

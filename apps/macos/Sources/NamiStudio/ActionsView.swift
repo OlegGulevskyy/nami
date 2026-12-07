@@ -7,45 +7,37 @@ import UniformTypeIdentifiers
 struct ActionsView: View {
     @Bindable var session: StudioSession
     @State private var pendingDelete: VoiceAction?
-    @State private var showingHelp = false
     /// The one action being edited. Changes apply only on Save; a new action is added then.
     @State private var draft: VoiceAction?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: StudioStyle.sectionSpacing) {
                 if session.actionsLoadFailed, let error = session.errorMessage {
-                    Label(error, systemImage: "exclamationmark.circle")
-                        .font(.system(size: 12)).foregroundStyle(.red).textSelection(.enabled)
+                    ErrorLine(message: error)
                 }
-                HStack(spacing: 12) {
-                    Spacer(minLength: 8)
-                    Button { showingHelp.toggle() } label: {
-                        Label("How it works", systemImage: "questionmark.circle")
-                    }
-                    .buttonStyle(.plain).preferenceControl()
-                    .popover(isPresented: $showingHelp, arrowEdge: .bottom) { help }
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    StudioSectionHeader(title: "Actions").padding(.bottom, 4)
-                    ForEach(session.actions.actions) { action in
-                        if draft?.id == action.id { editor } else { row(action) }
-                        StudioStyle.divider
-                    }
-                    if let draft, !session.actions.actions.contains(where: { $0.id == draft.id }) {
-                        editor
-                        StudioStyle.divider
-                    }
-                    Button { draft = VoiceAction() } label: { Label("Add action", systemImage: "plus") }
-                        .buttonStyle(.plain).preferenceControl().padding(.top, 16)
+                StudioSection(title: "Actions") {
+                    Text("\(session.actions.actions.count)").font(.geistMono(12)).foregroundStyle(StudioStyle.quiet)
+                        .accessibilityHidden(true)
+                } content: {
+                    StudioCard {
+                        ForEach(session.actions.actions) { action in
+                            if draft?.id == action.id { editor } else { row(action) }
+                        }
+                        if let draft, !session.actions.actions.contains(where: { $0.id == draft.id }) {
+                            editor
+                        }
+                        Button { draft = VoiceAction() } label: {
+                            RowLabel(icon: "plus", title: "Add action").rowFrame()
+                        }
+                        .buttonStyle(StudioRowButtonStyle())
+                        .cardRow()
                         .disabled(draft != nil)
+                    }
                 }
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 40)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .studioPageColumn()
         }
-        .font(.system(size: 15)).foregroundStyle(StudioStyle.ink)
         .confirmationDialog("Delete this action?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { action in
             Button("Delete", role: .destructive) { session.actions.actions.removeAll { $0.id == action.id } }
@@ -56,48 +48,51 @@ struct ActionsView: View {
 
     private func row(_ action: VoiceAction) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(action.spokenPhrases.isEmpty ? action.title : action.spokenPhrases.joined(separator: ", "))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.geist(14, .medium)).foregroundStyle(StudioStyle.ink)
                 Text(action.steps.isEmpty ? "No steps" : action.steps.map(\.summary).joined(separator: "\n"))
-                    .font(.system(size: 14)).foregroundStyle(StudioStyle.quiet).lineLimit(3)
+                    .font(.geist(13)).foregroundStyle(StudioStyle.quiet).lineLimit(3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 14) {
+            HStack(spacing: 2) {
                 Button { draft = action } label: { Image(systemName: "pencil") }
                     .help("Edit action").accessibilityLabel("Edit \(action.title)")
                 Button { pendingDelete = action } label: { Image(systemName: "trash") }
                     .help("Delete action").accessibilityLabel("Delete \(action.title)")
             }
-            .buttonStyle(.plain).foregroundStyle(StudioStyle.quiet)
+            .buttonStyle(.studioIcon)
             .disabled(draft != nil)
         }
-        .padding(.vertical, 12)
+        .padding(.horizontal, StudioStyle.rowPadding).padding(.vertical, 10)
+        .cardRow()
     }
 
     private var editor: some View {
         let phrases = Binding { draft?.phrases ?? "" } set: { draft?.phrases = $0 }
-        return VStack(alignment: .leading, spacing: 10) {
-            TextField("Phrases, separated by commas", text: phrases).actionField()
+        return VStack(alignment: .leading, spacing: 8) {
+            TextField("Phrases, separated by commas", text: phrases).studioInput()
                 .accessibilityLabel("Phrases")
             ForEach(Array((draft?.steps ?? []).enumerated()), id: \.element.id) { index, step in
                 stepEditor(step, number: index + 1)
             }
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Button { draft?.steps.append(ActionStep()) } label: { Label("Add step", systemImage: "plus") }
-                    .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(StudioStyle.accent)
+                    .buttonStyle(.studioSecondary)
                 Spacer()
                 Button("Cancel") { draft = nil }
-                    .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(StudioStyle.quiet)
+                    .buttonStyle(.studioSecondary)
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: saveDraft)
-                    .buttonStyle(.plain).preferenceControl()
+                    .buttonStyle(.studioPrimary)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(draft?.isValid != true)
                     .help("Save (⌘Return)")
             }
         }
-        .padding(.vertical, 12)
+        .padding(StudioStyle.rowPadding)
+        .background(StudioStyle.paper)
+        .cardRow()
     }
 
     private func stepEditor(_ step: ActionStep, number: Int) -> some View {
@@ -106,14 +101,14 @@ struct ActionsView: View {
                 ForEach(ActionStep.Kind.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .labelsHidden().frame(width: 170)
-            TextField(step.kind.targetLabel, text: stepBinding(step.id, \.target)).actionField()
+            TextField(step.kind.targetLabel, text: stepBinding(step.id, \.target)).studioInput()
                 .accessibilityLabel("Step \(number) \(step.kind.targetLabel)")
             if step.kind.opensWithApplication {
                 ApplicationPicker(step: step, selection: stepBinding(step.id, \.application))
                     .frame(width: 170).accessibilityLabel("Step \(number) app")
             }
             Button { draft?.steps.removeAll { $0.id == step.id } } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.plain).foregroundStyle(StudioStyle.quiet)
+                .buttonStyle(.studioIcon)
                 .help("Remove step").accessibilityLabel("Remove step \(number)")
                 .disabled((draft?.steps.count ?? 0) < 2)
         }
@@ -137,22 +132,6 @@ struct ActionsView: View {
             session.actions.actions.append(draft)
         }
         self.draft = nil
-    }
-
-    private var help: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("How actions work").font(.system(size: 13, weight: .semibold))
-            Text("Start a recording with one of an action’s phrases. Nami runs its steps in order instead of pasting your words.")
-            Text("“Open Excel repo”")
-                .foregroundStyle(StudioStyle.accent)
-            Text("A step can open a link, app, file, or folder, optionally in a chosen app, run a Shortcut, or run a shell command.")
-            Text("Put {{ }} in a step to use the words said after the phrase, e.g. github.com/search?q={{query}}. Without it, the phrase must be all you say.")
-            Text("Matching is word for word, not translated: add the phrases in each language you speak, e.g. “open Excel repo, открой репозиторий Excel”.")
-            Text("Other recordings are pasted as usual. History shows which action ran.")
-        }
-        .font(.system(size: 12)).foregroundStyle(StudioStyle.ink)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: 320, alignment: .leading).padding(16)
     }
 }
 
@@ -216,14 +195,5 @@ private struct InstalledApp: Identifiable {
         let icon = NSWorkspace.shared.icon(forFile: url.path)
         icon.size = NSSize(width: 16, height: 16)
         return icon
-    }
-}
-
-private extension View {
-    func actionField() -> some View {
-        textFieldStyle(.plain).font(.system(size: 14))
-            .padding(.horizontal, 10).frame(minHeight: 32)
-            .background(StudioStyle.paper, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(StudioStyle.line))
     }
 }

@@ -8,7 +8,7 @@ struct NamiApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var session: StudioSession
     @State private var recordingIndicator: RecordingIndicatorController?
-    @State private var page: StudioView.Page = .history
+    @State private var page: StudioView.Page = .dictate
 
     init() {
         let args = CommandLine.arguments
@@ -61,7 +61,7 @@ struct NamiApp: App {
     }
 
     var body: some Scene {
-        Window("Nami · Recording history", id: "studio") {
+        Window("Nami", id: "studio") {
             StudioView(session: session, page: $page)
                 // Dictation belongs to the app and keeps running without a window.
                 .onDisappear { session.stopPlayback() }
@@ -103,12 +103,12 @@ struct NamiApp: App {
                     requestMicrophone: { false }, requestInputMonitoring: { false }, openSettings: { _ in false }),
                 pastePreparer: { { _, _ in .targetUnavailable } }, captureBuilder: StudioSession.systemCapture,
                 clipboardWriter: { _ in true })
-            try renderView(AnyView(StudioView(session: permissionSession, page: .constant(.history))),
+            try renderView(AnyView(StudioView(session: permissionSession, page: .constant(.dictate))),
                            size: NSSize(width: 760, height: 600), to: output.appendingPathComponent("permissions.png"))
-            try render(to: output.appendingPathComponent("shortcuts.png"), shortcuts: true)
-            try render(to: output.appendingPathComponent("shortcuts-compact.png"), shortcuts: true,
+            try render(to: output.appendingPathComponent("shortcuts.png"), page: .shortcuts)
+            try render(to: output.appendingPathComponent("shortcuts-compact.png"), page: .shortcuts,
                        size: NSSize(width: 760, height: 600))
-            try render(to: output.appendingPathComponent("shortcuts-full.png"), shortcuts: true,
+            try render(to: output.appendingPathComponent("shortcuts-full.png"), page: .shortcuts,
                        size: NSSize(width: 1080, height: 1600))
             for phase in [StudioPhase.preparing, .recording, .processing] {
                 let levels = (0..<20).map { 0.15 + abs(sin(Double($0) * 0.65)) * 0.75 }
@@ -141,17 +141,17 @@ struct NamiApp: App {
                                                           offersSystemDefault: true, microphoneIssue: "Your microphone isn’t connected.")),
                            size: RecordingIndicatorView.size(phase: .choosingMicrophone, microphoneChoices: 3),
                            to: output.appendingPathComponent("indicator-choosing-microphone.png"))
-            try render(to: output.appendingPathComponent("local-model.png"), settingsPage: .model)
-            try render(to: output.appendingPathComponent("cloud-models.png"), settingsPage: .model,
+            try render(to: output.appendingPathComponent("local-model.png"), page: .model)
+            try render(to: output.appendingPathComponent("cloud-models.png"), page: .model,
                        size: NSSize(width: 1080, height: 2000))
-            try render(to: output.appendingPathComponent("cloud-models-compact.png"), settingsPage: .model,
+            try render(to: output.appendingPathComponent("cloud-models-compact.png"), page: .model,
                        size: NSSize(width: 760, height: 1400))
-            try render(to: output.appendingPathComponent("settings.png"), settingsPage: .general)
-            try render(to: output.appendingPathComponent("settings-compact.png"), settingsPage: .general,
+            try render(to: output.appendingPathComponent("settings.png"), page: .settings)
+            try render(to: output.appendingPathComponent("settings-compact.png"), page: .settings,
                        size: NSSize(width: 760, height: 600))
             try renderView(AnyView(StudioView(session: permissionSession, page: .constant(.settings))),
                            size: NSSize(width: 1080, height: 2200), to: output.appendingPathComponent("settings-permissions-missing.png"))
-            if let frame = NSApplication.shared.windows.first(where: { $0.title.contains("Recording history") })?.contentView?.superview {
+            if let frame = NSApplication.shared.windows.first(where: { $0.title == "Nami" })?.contentView?.superview {
                 try cacheView(frame, to: output.appendingPathComponent("window.png"))
             }
             #if DEBUG
@@ -159,10 +159,10 @@ struct NamiApp: App {
                 session.loadDesignPreviewHistory()
                 try render(to: output.appendingPathComponent("history.png"))
                 try render(to: output.appendingPathComponent("history-compact.png"), size: NSSize(width: 760, height: 600))
-                try render(to: output.appendingPathComponent("settings-compact.png"), settingsPage: .general, size: NSSize(width: 800, height: 720))
-                try render(to: output.appendingPathComponent("settings-wide.png"), settingsPage: .general,
+                try render(to: output.appendingPathComponent("settings-compact.png"), page: .settings, size: NSSize(width: 800, height: 720))
+                try render(to: output.appendingPathComponent("settings-wide.png"), page: .settings,
                            size: NSSize(width: 1440, height: 1000))
-                try render(to: output.appendingPathComponent("settings-full.png"), settingsPage: .general,
+                try render(to: output.appendingPathComponent("settings-full.png"), page: .settings,
                            size: NSSize(width: 1080, height: 2400))
                 session.loadDesignPreviewHistory(includeIssues: true)
                 try render(to: output.appendingPathComponent("history-issues.png"), size: NSSize(width: 1080, height: 1200))
@@ -191,15 +191,8 @@ struct NamiApp: App {
         }
     }
 
-    @MainActor private func render(to url: URL, shortcuts: Bool = false, settingsPage: StudioSettingsView.Page? = nil, size requestedSize: NSSize? = nil) throws {
-        let isSettings = shortcuts || settingsPage != nil
-        let size = requestedSize ?? (isSettings ? NSSize(width: 880, height: 830) : NSSize(width: 1080, height: 850))
-        let selectedPage: StudioView.Page = switch settingsPage {
-        case .general: .settings
-        case .shortcuts: .shortcuts
-        case .model: .model
-        case nil: shortcuts ? .shortcuts : .history
-        }
+    @MainActor private func render(to url: URL, page selectedPage: StudioView.Page = .dictate, size requestedSize: NSSize? = nil) throws {
+        let size = requestedSize ?? (selectedPage == .dictate ? NSSize(width: 1080, height: 850) : NSSize(width: 880, height: 830))
         let content = AnyView(StudioView(session: session, page: .constant(selectedPage)))
         try renderView(content, size: size, to: url)
     }

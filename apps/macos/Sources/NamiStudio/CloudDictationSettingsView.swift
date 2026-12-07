@@ -1,58 +1,57 @@
 import SwiftUI
 
+/// The Groq API key, shared by Cloud Groq speech to text and Groq cleanup.
 struct CloudDictationSettingsView: View {
     @Bindable var session: StudioSession
+    @Binding var hasKey: Bool
+    @Binding var error: String?
     @State private var draftKey = ""
-    @State private var hasKey = false
     @State private var editing = false
-    @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Text("Groq API key").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                if hasKey && !editing {
-                    Label("Saved", systemImage: "checkmark.circle")
-                        .font(.system(size: 13)).foregroundStyle(StudioStyle.quiet)
+        StudioSection(title: "Groq API key") {
+            Link(destination: DictationProvider.groq.keyURL) {
+                HStack(spacing: 2) {
+                    Text("Get a key")
+                    Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
                 }
-                Menu {
+                .font(.geist(12, .medium)).foregroundStyle(StudioStyle.quiet)
+            }
+            .help(DictationProvider.groq.keyURL.absoluteString)
+        } content: {
+            StudioCard {
+                StudioRow(icon: "key", title: "API key") {
+                    if hasKey && !editing { RowValue(text: "Saved", tone: .success) }
                     if hasKey {
-                        if editing {
-                            Button("Cancel editing") { editing = false; draftKey = ""; error = nil }
-                        } else {
-                            Button("Change API key…") { editing = true }
-                        }
-                        Button("Remove API key", role: .destructive) { store("") }
+                        Menu {
+                            if editing {
+                                Button("Cancel editing") { editing = false; draftKey = ""; error = nil }
+                            } else {
+                                Button("Change API key…") { editing = true }
+                            }
+                            Button("Remove API key", role: .destructive) { store("") }
+                        } label: { Image(systemName: "ellipsis") }
+                        .menuStyle(.button).buttonStyle(.studioIcon).menuIndicator(.hidden).fixedSize()
+                        .help("Manage Groq API key").accessibilityLabel("Manage Groq API key")
                     }
-                    Link("Get API key…", destination: DictationProvider.groq.keyURL)
-                } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Manage Groq API key").accessibilityLabel("Manage Groq API key")
-            }
-            if !hasKey || editing {
-                HStack {
-                    SecureField("API key", text: $draftKey)
-                        .textFieldStyle(.roundedBorder).accessibilityLabel("Groq API key")
-                        .onSubmit(save)
-                    Button("Save", action: save)
-                        .disabled(draftKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-            }
-            if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !hasKey || editing {
+                    HStack(spacing: 8) {
+                        SecureField("gsk_…", text: $draftKey)
+                            .studioInput(mono: true).accessibilityLabel("Groq API key")
+                            .onSubmit(save)
+                        Button("Save", action: save)
+                            .buttonStyle(.studioPrimary)
+                            .disabled(draftKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .padding(.horizontal, StudioStyle.rowPadding).padding(.vertical, 10)
+                    .cardRow()
+                }
+                if let error { ErrorLine(message: error).rowFrame().cardRow() }
             }
         }
-        .padding(20).background(StudioStyle.surface, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(StudioStyle.line))
         .disabled(session.busyForUpdate)
-        .onStudioPageVisibility(appear: refresh, disappear: { draftKey = ""; editing = false })
-    }
-
-    private func refresh() {
-        do { hasKey = try session.hasDictationKey(.groq); error = nil }
-        catch { self.error = error.localizedDescription }
+        .onStudioPageVisibility(appear: {}, disappear: { draftKey = ""; editing = false })
     }
 
     private func save() {

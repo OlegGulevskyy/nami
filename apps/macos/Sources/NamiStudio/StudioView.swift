@@ -7,37 +7,38 @@ import UniformTypeIdentifiers
 public struct StudioView: View {
     @Bindable var session: StudioSession
     public enum Page: String, CaseIterable, Sendable {
-        case history = "History", vocabulary = "Vocabulary", snippets = "Snippets", actions = "Actions", settings = "Settings"
-        case shortcuts = "Shortcuts", model = "Models"
+        case dictate = "Dictate", model = "Models", vocabulary = "Vocabulary", snippets = "Snippets", actions = "Actions"
+        case settings = "Settings", shortcuts = "Shortcuts"
 
         var symbol: String {
             switch self {
-            case .history: "clock.arrow.circlepath"
-            case .vocabulary: "text.book.closed"
-            case .settings: "gearshape"
-            case .shortcuts: "keyboard"
+            case .dictate: "mic"
             case .model: "cpu"
+            case .vocabulary: "character.book.closed"
             case .snippets: "curlybraces"
             case .actions: "bolt"
+            case .settings: "gearshape"
+            case .shortcuts: "keyboard"
             }
         }
 
         /// The main destinations, at the top of the sidebar.
-        static let primary: [Page] = [.history, .vocabulary, .snippets, .actions]
-        /// Tools and configuration, pinned to the bottom of the sidebar.
+        static let primary: [Page] = [.dictate, .model, .vocabulary, .snippets, .actions]
+        /// Pinned to the bottom of the sidebar.
         static let secondary: [Page] = [.settings]
-        /// Sections of Settings, switched with tabs in its header.
-        static let settingsTabs: [Page] = [.settings, .shortcuts, .model]
+        /// Sections of Settings, switched in its header.
+        static let settingsTabs: [Page] = [.settings, .shortcuts]
 
         /// Pressed with Command to switch pages from anywhere in the window.
         /// Settings opens with the app menu's ⌘, instead.
         var shortcutKey: Character? {
             switch self {
-            case .history: "1"
-            case .vocabulary: "2"
-            case .snippets: "3"
-            case .actions: "4"
-            case .settings, .shortcuts, .model: nil
+            case .dictate: "1"
+            case .model: "2"
+            case .vocabulary: "3"
+            case .snippets: "4"
+            case .actions: "5"
+            case .settings, .shortcuts: nil
             }
         }
 
@@ -51,10 +52,9 @@ public struct StudioView: View {
 
         var settingsPage: StudioSettingsView.Page? {
             switch self {
-            case .history, .vocabulary, .snippets, .actions: nil
+            case .dictate, .model, .vocabulary, .snippets, .actions: nil
             case .settings: .general
             case .shortcuts: .shortcuts
-            case .model: .model
             }
         }
     }
@@ -68,7 +68,6 @@ public struct StudioView: View {
     @State private var draggedSidebarWidth: Double?
     @State private var resizingSidebar = false
     @FocusState private var searchFocused: Bool
-    @State private var floatingBarHeight = 0.0
     @State private var builtPages: Set<Page> = []
     @State private var hoveredSidebarItem: Page?
     @State private var runPendingDeletion: RecordingRun.ID?
@@ -112,7 +111,7 @@ public struct StudioView: View {
                         finishSidebarResize(availableWidth: availableWidth)
                     })
                     .frame(width: 8)
-                    .background(resizingSidebar ? StudioStyle.accent.opacity(0.12) : .clear)
+                    .background(resizingSidebar ? StudioStyle.selection : .clear)
                     .help("Drag to resize the sidebar. Drag left to collapse to icons.")
                     .accessibilityElement()
                     .accessibilityLabel("Sidebar width")
@@ -163,7 +162,7 @@ public struct StudioView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: 16)).foregroundStyle(StudioStyle.ink)
+        .font(.geist(14)).foregroundStyle(StudioStyle.ink)
         .background(StudioStyle.paper).tint(StudioStyle.accent)
         .task {
             recheckPermissions()
@@ -186,35 +185,34 @@ public struct StudioView: View {
             shortcut = KeyboardShortcuts.getShortcut(for: .toggleRecording)
         }
         .onExitCommand {
-            if page != .history { page = .history }
+            if page != .dictate { page = .dictate }
             else if searchVisible { query = ""; searchVisible = false }
             else { session.cancel() }
         }
     }
 
     @ViewBuilder private func pageContent(_ item: Page) -> some View {
-        if item == .vocabulary {
-            VocabularyView(session: session)
-        } else if item == .snippets {
-            SnippetsView(session: session)
-        } else if item == .actions {
-            ActionsView(session: session)
-        } else if let settingsPage = item.settingsPage {
-            StudioSettingsView(session: session, page: settingsPage)
-        } else if windowOpen {
-            recordingHistory
-                .disabled(session.permissions.needsSetup)
-                .allowsHitTesting(!session.permissions.needsSetup)
-                .accessibilityHidden(session.permissions.needsSetup)
-                .blur(radius: session.permissions.needsSetup ? 7 : 0)
-                .overlay {
-                    if session.permissions.needsSetup {
-                        ZStack {
-                            StudioStyle.paper.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
-                            PermissionSetupView(permissions: session.permissions, recheck: recheckPermissions)
+        switch item {
+        case .model: ModelsView(session: session)
+        case .vocabulary: VocabularyView(session: session)
+        case .snippets: SnippetsView(session: session)
+        case .actions: ActionsView(session: session)
+        case .settings, .shortcuts: StudioSettingsView(session: session, page: item.settingsPage ?? .general)
+        case .dictate:
+            if windowOpen {
+                dictatePage
+                    .disabled(session.permissions.needsSetup)
+                    .allowsHitTesting(!session.permissions.needsSetup)
+                    .accessibilityHidden(session.permissions.needsSetup)
+                    .overlay {
+                        if session.permissions.needsSetup {
+                            ZStack {
+                                StudioStyle.paper.opacity(0.9).contentShape(Rectangle()).onTapGesture {}
+                                PermissionSetupView(permissions: session.permissions, recheck: recheckPermissions)
+                            }
                         }
                     }
-                }
+            }
         }
     }
 
@@ -223,41 +221,125 @@ public struct StudioView: View {
         session.modifierShortcut.refresh()
     }
 
-    private var recordingHistory: some View {
+    /// As on Nami for iOS: the waveform, one ring button, and the results (here the history).
+    private var dictatePage: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let error = session.errorMessage { errorBanner(error).padding(.bottom, 18) }
+            dictateControls
+                .padding(.top, 20).padding(.bottom, 16)
+            if let error = session.errorMessage {
+                ErrorLine(message: error) {
+                    Button(action: session.dismissError) { Image(systemName: "xmark") }
+                        .buttonStyle(.studioIcon).accessibilityLabel("Dismiss error").help("Dismiss")
+                }
+                .padding(.bottom, 12)
+            }
+            if session.modifierShortcut.enabled && !session.modifierShortcut.isListening {
+                ErrorLine(message: "Keyboard recording needs Input Monitoring. If Nami is already enabled there, switch it off and back on, then quit and reopen Nami.") {
+                    Button("Open Settings…", action: session.modifierShortcut.requestPermission)
+                        .buttonStyle(.studioSecondary)
+                        .accessibilityLabel("Open Input Monitoring settings")
+                }
+                .padding(.bottom, 12)
+            }
             if let prompt = session.selectedPrompt {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("READING PROMPT · \(prompt.id.uppercased())")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(StudioStyle.quiet)
-                    Text(prompt.reference).font(.system(size: 16)).textSelection(.enabled)
+                    Text("Reading prompt · \(prompt.id)")
+                        .font(.geistMono(11, .medium)).textCase(.uppercase).foregroundStyle(StudioStyle.quiet)
+                    Text(prompt.reference).font(.geist(15)).textSelection(.enabled)
                 }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .background(StudioStyle.soft, in: RoundedRectangle(cornerRadius: 12))
-                .padding(.bottom, 20)
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(StudioStyle.soft, in: RoundedRectangle(cornerRadius: StudioStyle.cardRadius))
+                .overlay(RoundedRectangle(cornerRadius: StudioStyle.cardRadius).strokeBorder(StudioStyle.line))
+                .padding(.bottom, 16)
             }
-            // History scrolls beneath the floating glass bar.
             history.frame(maxHeight: .infinity)
-                .contentMargins(.bottom, floatingBarHeight, for: .scrollContent)
         }
-        .padding(.top, 24)
+        .frame(maxWidth: 760)
         .padding(.horizontal, 28)
-        // An overlay, not a safe-area inset: an inset makes the timeline's scroll view demand its full height.
-        .overlay(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 12) {
-                if session.modifierShortcut.enabled && !session.modifierShortcut.isListening {
-                    shortcutPermissionNotice
-                        .padding(.horizontal, 16).padding(.vertical, 12)
-                        .studioGlass(in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity)
+    }
+
+    private var busy: Bool { session.phase.busy }
+    private var recording: Bool { session.phase == .recording }
+
+    private var dictateControls: some View {
+        VStack(spacing: 14) {
+            waveformSlot
+            HStack(spacing: 0) {
+                discardButton
+                    .frame(width: 72)
+                    .opacity(busy ? 1 : 0)
+                    .allowsHitTesting(busy)
+                    .accessibilityHidden(!busy)
+                Spacer(minLength: 0)
+                Button(action: session.toggleRecording) {
+                    DictateRing(phase: recording ? .listening : busy ? .processing : .resting, level: session.level)
+                        .frame(width: 96, height: 96)
                 }
-                recordingBar
+                .buttonStyle(RingButtonStyle())
+                .disabled(busy && !recording)
+                .keyboardShortcut("r", modifiers: .command)
+                .accessibilityLabel(recording ? "Stop and transcribe" : busy ? recordingTitle : "Start recording")
+                .help(recording ? "Stop and transcribe (⌘R)" : "Start recording (⌘R)")
+                Spacer(minLength: 0)
+                elapsed
+                    .frame(width: 72)
+                    .opacity(busy ? 1 : 0)
+                    .accessibilityHidden(!busy)
             }
-            .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 18)
-            .background(alignment: .bottom) {
-                LinearGradient(colors: [StudioStyle.paper.opacity(0), StudioStyle.paper], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 44).allowsHitTesting(false)
+            .frame(width: 300)
+            statusLine.frame(height: 24)
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.easeOut(duration: 0.2), value: busy)
+    }
+
+    /// The waveform's slot above the button.
+    private var waveformSlot: some View {
+        StudioWaveform(levels: recording && !session.awaitingMicrophone ? session.meterHistory : Array(repeating: 0, count: 20),
+                       color: recording ? StudioStyle.ink : StudioStyle.lineStrong)
+            .frame(width: 140, height: 36)
+            .frame(maxWidth: .infinity).frame(height: 44)
+            .accessibilityElement()
+            .accessibilityLabel(recording ? "Microphone level \(Int(session.level * 100)) percent" : "Waveform")
+    }
+
+    private var discardButton: some View {
+        Button(action: session.cancel) {
+            Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(StudioStyle.ink)
+                .frame(width: 32, height: 32)
+                .overlay(Circle().strokeBorder(StudioStyle.ink.opacity(0.4), lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(RingButtonStyle())
+        .disabled(session.phase == .cancelling)
+        .help(recording ? "Discard recording (Esc)" : "Cancel (Esc)")
+        .accessibilityLabel(recording ? "Discard recording" : "Cancel transcription")
+    }
+
+    private var elapsed: some View {
+        Text(String(format: "%d:%02d", Int(session.elapsed) / 60, Int(session.elapsed) % 60))
+            .font(.geistMono(13, .medium)).monospacedDigit()
+            .foregroundStyle(StudioStyle.quiet)
+            .accessibilityLabel("\(Int(session.elapsed)) seconds recorded")
+    }
+
+    @ViewBuilder private var statusLine: some View {
+        if busy {
+            Text(recordingTitle).font(.geist(12, .medium)).foregroundStyle(StudioStyle.quiet)
+        } else {
+            Button { page = .shortcuts } label: {
+                HStack(spacing: 4) {
+                    if session.modifierShortcut.enabled {
+                        StudioKeycap(text: "⌥⌘")
+                        StudioKeycap(text: "×2")
+                    } else {
+                        StudioKeycap(text: shortcut?.description ?? "Set shortcut")
+                    }
+                }
             }
-            .onGeometryChange(for: Double.self) { $0.size.height } action: { floatingBarHeight = $0 }
+            .buttonStyle(.plain).help("Change recording shortcut").accessibilityLabel("Change recording shortcut")
         }
     }
 
@@ -266,18 +348,18 @@ public struct StudioView: View {
             HStack(spacing: 0) {
                 if !sidebarCollapsed {
                     StudioLogo()
-                        .foregroundStyle(StudioStyle.accent)
-                        .frame(width: 42, height: 32)
-                        .padding(.leading, 12)
+                        .foregroundStyle(StudioStyle.strong)
+                        .frame(width: 34, height: 26)
+                        .padding(.leading, 10)
                     Spacer(minLength: 0)
                 }
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) { savedSidebarCollapsed.toggle() }
                 } label: {
                     Image(systemName: sidebarCollapsed ? "chevron.right" : "chevron.left")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(StudioStyle.quiet)
-                        .frame(width: 40, height: 40).contentShape(Rectangle())
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar")
@@ -288,7 +370,7 @@ public struct StudioView: View {
             Spacer(minLength: 12)
             ForEach(Page.secondary, id: \.self) { navigationItem($0) }
         }
-        .padding(.horizontal, 12).padding(.top, 64).padding(.bottom, 20)
+        .padding(.horizontal, 12).padding(.top, 56).padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(StudioStyle.sidebar)
     }
@@ -314,25 +396,25 @@ public struct StudioView: View {
         let hovered = hoveredSidebarItem == item
         return Button { page = item == .settings ? lastSettingsTab : item } label: {
             HStack(spacing: 10) {
-                Image(systemName: item.symbol).font(.system(size: 15)).frame(width: 20)
+                Image(systemName: item.symbol).font(.system(size: 13)).frame(width: 18)
                 if !sidebarCollapsed {
-                    Text(item.rawValue).font(.system(size: 14, weight: .medium))
+                    Text(item.rawValue).font(.geist(13, .medium))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     // Shown on hover only, so the list stays quiet.
                     if hovered, let shortcut = item.shortcutLabel {
-                        Text(verbatim: shortcut).font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(StudioStyle.quiet.opacity(0.8))
+                        Text(verbatim: shortcut).font(.geistMono(11))
+                            .foregroundStyle(StudioStyle.quiet)
                             .accessibilityHidden(true)
                     }
                 }
             }
-            .foregroundStyle(selected ? StudioStyle.accent : hovered ? StudioStyle.ink : StudioStyle.quiet)
+            .foregroundStyle(selected ? StudioStyle.strong : hovered ? StudioStyle.ink : StudioStyle.quiet)
             .padding(.horizontal, sidebarCollapsed ? 0 : 10)
-            .frame(maxWidth: .infinity).frame(height: 36)
-            .background(selected ? StudioStyle.selection : hovered ? StudioStyle.soft.opacity(0.7) : .clear,
-                        in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity).frame(height: 32)
+            .background(selected ? StudioStyle.selection : hovered ? StudioStyle.soft : .clear,
+                        in: RoundedRectangle(cornerRadius: StudioStyle.controlRadius))
+            .contentShape(RoundedRectangle(cornerRadius: StudioStyle.controlRadius))
         }
         .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
         .onHover { inside in
@@ -343,46 +425,35 @@ public struct StudioView: View {
         .keyboardShortcut(item.shortcutKey.map { KeyboardShortcut(KeyEquivalent($0), modifiers: .command) })
     }
 
-    private var settingsTabs: some View {
-        HStack(spacing: 2) {
-            ForEach(Page.settingsTabs, id: \.self) { tab in
-                let selected = page == tab
-                let title = tab.settingsPage?.rawValue ?? tab.rawValue
-                Button { page = tab } label: {
-                    Text(title).font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(selected ? StudioStyle.accent : StudioStyle.quiet)
-                        .padding(.horizontal, 12).frame(height: 28)
-                        .background(selected ? StudioStyle.selection : .clear, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityLabel(title)
-            }
-        }
-        .padding(3)
-        .studioGlass(in: Capsule())
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Settings sections")
-    }
-
     private var header: some View {
-        HStack(spacing: 20) {
-            Text(page.sidebarPage.rawValue).font(.system(size: 17, weight: .semibold))
-            if page.settingsPage != nil { settingsTabs }
+        HStack(spacing: 16) {
+            Text(page.sidebarPage.rawValue).font(.geist(15, .semibold)).foregroundStyle(StudioStyle.strong)
+                .accessibilityAddTraits(.isHeader)
+            if page.settingsPage != nil {
+                StudioSegmentedPicker(label: "Settings sections", selection: $page, options: Page.settingsTabs,
+                                      title: { $0.settingsPage?.rawValue ?? $0.rawValue })
+                    .frame(width: 200)
+            }
             Spacer()
-            if page == .history {
+            if page == .dictate {
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) { searchVisible.toggle() }
                     searchFocused = searchVisible
                     if !searchVisible { query = "" }
                 } label: { Image(systemName: searchVisible ? "xmark" : "magnifyingglass") }
-                .buttonStyle(StudioIconButton()).studioGlass(in: Circle(), interactive: true, fallback: .clear)
+                .buttonStyle(.studioIcon)
                 .keyboardShortcut("f", modifiers: .command)
                 .help(searchVisible ? "Close search" : "Search transcripts (⌘F)")
                 .accessibilityLabel(searchVisible ? "Close search" : "Search transcripts")
+                Button(action: importAudio) { Image(systemName: "doc.badge.plus") }
+                    .buttonStyle(.studioIcon).disabled(session.phase.busy || session.permissions.needsSetup)
+                    .keyboardShortcut("o", modifiers: .command)
+                    .help("Import audio (⌘O)").accessibilityLabel("Import audio")
+            } else if let help = page.help {
+                StudioHelpButton(title: help.title, lines: help.lines)
             }
         }
-        .padding(.horizontal, 28).frame(height: 64)
+        .padding(.horizontal, 24).frame(height: 52)
     }
 
     /// Searches the entire history; the timeline pages only what it lays out.
@@ -392,21 +463,23 @@ public struct StudioView: View {
 
     private var history: some View {
         let filteredRuns = filteredRuns
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 14) {
             if searchVisible {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(StudioStyle.quiet)
-                    TextField("Search your words…", text: $query)
-                        .textFieldStyle(.plain).focused($searchFocused).accessibilityLabel("Search transcripts")
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(StudioStyle.quiet)
+                    TextField("Search your words", text: $query)
+                        .textFieldStyle(.plain).font(.geist(14)).focused($searchFocused).accessibilityLabel("Search transcripts")
                     if !query.isEmpty {
-                        Text("\(filteredRuns.count) results").font(.system(size: 12)).foregroundStyle(StudioStyle.quiet)
+                        Text("\(filteredRuns.count)").font(.geistMono(12)).foregroundStyle(StudioStyle.quiet)
+                            .accessibilityLabel("\(filteredRuns.count) results")
                     }
                 }
-                .padding(13).studioGlass(in: RoundedRectangle(cornerRadius: 9))
+                .padding(.horizontal, 10).frame(height: 32)
+                .background(StudioStyle.paper, in: RoundedRectangle(cornerRadius: StudioStyle.controlRadius))
+                .overlay(RoundedRectangle(cornerRadius: StudioStyle.controlRadius).strokeBorder(StudioStyle.input))
             }
             if filteredRuns.isEmpty {
                 emptyHistory.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.bottom, floatingBarHeight)
             } else {
                 RecordingHistoryTimeline(runs: filteredRuns) { run in
                     RecordingHistoryRow(session: session, run: run, pendingDeletion: $runPendingDeletion)
@@ -426,84 +499,13 @@ public struct StudioView: View {
     }
 
     private var emptyHistory: some View {
-        VStack(spacing: 13) {
-            Image(systemName: query.isEmpty ? "text.alignleft" : "magnifyingglass")
-                .font(.system(size: 30, weight: .light)).foregroundStyle(StudioStyle.quiet.opacity(0.7))
-                .padding(.bottom, 4)
+        VStack(spacing: 10) {
             Text(query.isEmpty ? "No recordings yet" : "No matching transcripts")
-                .font(.system(size: 22, weight: .medium, design: .rounded))
+                .font(.geist(14)).foregroundStyle(StudioStyle.quiet)
             if !query.isEmpty {
-                Button("Clear search") { query = "" }.buttonStyle(.plain).foregroundStyle(StudioStyle.accent)
+                Button("Clear search") { query = "" }.buttonStyle(.studioSecondary)
             }
         }.multilineTextAlignment(.center).padding(24)
-    }
-
-    private var shortcutPermissionNotice: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle")
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Keyboard recording needs Input Monitoring.").fontWeight(.medium)
-                Text("If Nami is already enabled there, switch it off and back on, then quit and reopen Nami.")
-                    .foregroundStyle(StudioStyle.quiet)
-            }
-            Spacer(minLength: 8)
-            Button("Open Settings…", action: session.modifierShortcut.requestPermission)
-                .buttonStyle(.plain).underline()
-                .accessibilityLabel("Open Input Monitoring settings")
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(StudioStyle.accent)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var recordingBar: some View {
-        HStack(spacing: 12) {
-            Button(action: session.toggleRecording) {
-                ZStack {
-                    if session.phase.busy && session.phase != .recording {
-                        ProgressView().controlSize(.small).tint(.white).colorScheme(.dark)
-                    } else {
-                        Image(systemName: session.phase == .recording ? "stop.fill" : "mic")
-                            .font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
-                    }
-                }
-                .frame(width: 36, height: 36)
-                .studioGlass(in: Circle(), tint: StudioStyle.accentFill, interactive: true)
-                .contentShape(Circle())
-            }
-            .buttonStyle(.plain).disabled(session.phase.busy && session.phase != .recording)
-            .keyboardShortcut("r", modifiers: .command)
-            .accessibilityLabel(session.phase == .recording ? "Stop and transcribe" : "Start recording")
-            .help(session.phase == .recording ? "Stop and transcribe" : "Start recording (⌘R)")
-            Text(recordingTitle).font(.system(size: 14, weight: .medium))
-            Spacer(minLength: 12)
-            if session.phase == .recording {
-                waveform.frame(width: 80, height: 28)
-                Text(String(format: "%02d:%02d", Int(session.elapsed) / 60, Int(session.elapsed) % 60))
-                    .font(.system(size: 15, design: .monospaced)).monospacedDigit()
-                    .accessibilityLabel("\(Int(session.elapsed)) seconds recorded")
-            }
-            if session.phase.busy {
-                Button("Cancel", action: session.cancel)
-                    .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(StudioStyle.quiet)
-                    .disabled(session.phase == .cancelling)
-            } else {
-                Button { page = .shortcuts } label: {
-                    HStack(spacing: 5) {
-                        if session.modifierShortcut.enabled {
-                            StudioKeycap(text: "⌥ ⌘")
-                            StudioKeycap(text: "× 2")
-                        } else { StudioKeycap(text: shortcut?.description ?? "Set shortcut") }
-                    }
-                }.buttonStyle(.plain).help("Change recording shortcut").accessibilityLabel("Change recording shortcut")
-            }
-            Button(action: importAudio) { Image(systemName: "doc.badge.plus") }
-                .buttonStyle(StudioIconButton()).disabled(session.phase.busy)
-                .keyboardShortcut("o", modifiers: .command)
-                .help("Import audio (⌘O)").accessibilityLabel("Import audio")
-        }
-        .foregroundStyle(StudioStyle.accent).padding(.horizontal, 14).padding(.vertical, 10)
-        .studioGlass(in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var recordingTitle: String {
@@ -517,24 +519,72 @@ public struct StudioView: View {
         case .failed: "Recording failed"
         }
     }
-    private var waveform: some View {
-        StudioWaveform(levels: session.meterHistory)
-            .accessibilityLabel("Microphone level \(Int(session.level * 100)) percent")
-    }
-    private func errorBanner(_ message: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle")
-            Text(message).font(.system(size: 13)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: session.dismissError) { Image(systemName: "xmark") }
-                .buttonStyle(.plain).accessibilityLabel("Dismiss error")
-        }.foregroundStyle(StudioStyle.ink).padding(14)
-            .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
-    }
+
     private func importAudio() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]; panel.allowsMultipleSelection = false
         panel.message = "Choose a recording to transcribe."
         if panel.runModal() == .OK, let url = panel.url { session.transcribeFile(url) }
+    }
+}
+
+private struct DictateRing: View {
+    enum Phase { case resting, listening, processing }
+
+    let phase: Phase
+    let level: Double
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let voice = min(1, max(0, level * 2.5))
+        let glow = scheme == .dark ? Color.white : Color(white: 0.5)
+        ZStack {
+            Circle().inset(by: 8)
+                .stroke(glow.opacity(halo(voice)), lineWidth: 5)
+                .blur(radius: 5)
+            Circle().inset(by: 8)
+                .stroke(StudioStyle.strong.opacity(line), lineWidth: 1.5)
+            if phase == .processing {
+                TimelineView(.animation) { context in
+                    Circle().inset(by: 8)
+                        .trim(from: 0, to: 0.2)
+                        .stroke(StudioStyle.strong, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.radians(context.date.timeIntervalSinceReferenceDate * 2 * .pi / 1.2))
+                }
+            }
+            Image(systemName: phase == .listening ? "stop.fill" : "mic.fill")
+                .font(.system(size: phase == .listening ? 18 : 22, weight: .medium))
+                .foregroundStyle(StudioStyle.ink)
+                .opacity(phase == .processing ? 0 : 1)
+        }
+        .animation(.easeOut(duration: 0.12), value: level)
+        .animation(.easeOut(duration: 0.3), value: phase)
+        .contentShape(Circle())
+    }
+
+    private var line: Double {
+        switch phase {
+        case .resting: 0.55
+        case .listening: 0.9
+        case .processing: 0.3
+        }
+    }
+
+    private func halo(_ voice: Double) -> Double {
+        switch phase {
+        case .resting: 0.12
+        case .listening: 0.3 + 0.45 * voice
+        case .processing: 0.06
+        }
+    }
+}
+
+private struct RingButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -551,33 +601,31 @@ private struct RecordingHistoryRow: View {
     private var needsAttention: Bool { run.historyNotice?.needsAttention == true }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 24) {
-                HStack(spacing: 10) {
-                    Text(run.date.formatted(date: .omitted, time: .shortened))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 16) {
+                HStack(spacing: 6) {
+                    Text(run.date.formatted(date: .omitted, time: .shortened)).font(.geistMono(12))
                     Text("·")
                     Text("\(Int(run.audioSeconds.rounded())) sec")
-                    if run.engine == "fake" { Text("·  Demo").foregroundStyle(.orange) }
+                    if run.engine == "fake" { MonoTag(text: "Demo") }
                 }
                 historyActions
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 13)).foregroundStyle(StudioStyle.quiet)
-            .frame(minHeight: 24)
+            .font(.geist(12)).foregroundStyle(StudioStyle.quiet)
+            .frame(minHeight: 28)
             RecordingHistoryText(run: run, transcriptFont: session.settings.transcriptFont.font)
-                .padding(.bottom, needsAttention ? 2 : 16)
+                .padding(.bottom, needsAttention ? 2 : 14)
             if let summary = run.commandSummary {
-                HStack(spacing: 12) {
-                    Label("Command · \(summary)", systemImage: "command")
-                        .help("This recording was a command, carried out instead of being pasted.")
-                }.font(.system(size: 12)).foregroundStyle(StudioStyle.quiet)
+                Label("Command · \(summary)", systemImage: "command")
+                    .font(.geist(12)).foregroundStyle(StudioStyle.quiet)
+                    .help("This recording was a command, carried out instead of being pasted.")
             } else if let name = run.actionName {
-                HStack(spacing: 12) {
-                    Label("Action · \(name)", systemImage: StudioView.Page.actions.symbol)
-                        .help("This recording ran the action instead of being pasted.")
-                }.font(.system(size: 12)).foregroundStyle(StudioStyle.quiet)
+                Label("Action · \(name)", systemImage: StudioView.Page.actions.symbol)
+                    .font(.geist(12)).foregroundStyle(StudioStyle.quiet)
+                    .help("This recording ran the action instead of being pasted.")
             } else if run.cleanupResult != nil || run.snippetName != nil {
-                HStack(spacing: 12) {
+                HStack(spacing: 14) {
                     if let name = run.snippetName {
                         Label("Snippet · \(name)", systemImage: StudioView.Page.snippets.symbol)
                             .help("Your words were replaced by this snippet. What you said is available below.")
@@ -587,26 +635,33 @@ private struct RecordingHistoryRow: View {
                     }
                     Spacer()
                     Button(showOriginal ? "Hide original" : "Show original") { showOriginal.toggle() }
+                        .buttonStyle(StudioQuietButtonStyle())
                     Button("Copy original") { _ = session.copyOriginalTranscript(run) }
-                }.font(.system(size: 12)).foregroundStyle(StudioStyle.quiet)
+                        .buttonStyle(StudioQuietButtonStyle())
+                }
+                .font(.geist(12)).foregroundStyle(StudioStyle.quiet)
+                .padding(.bottom, showOriginal ? 0 : 6)
                 if showOriginal {
-                    Text(run.rawTranscript ?? run.transcript).font(.system(size: 15)).lineSpacing(5)
+                    Text(run.rawTranscript ?? run.transcript).font(.geist(14)).lineSpacing(4)
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14).background(StudioStyle.soft, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(12)
+                        .background(StudioStyle.soft, in: RoundedRectangle(cornerRadius: StudioStyle.controlRadius))
+                        .overlay(RoundedRectangle(cornerRadius: StudioStyle.controlRadius).strokeBorder(StudioStyle.line))
+                        .padding(.bottom, 10)
                 }
             }
             if !needsAttention { StudioStyle.divider }
         }
-        .padding(.top, 12).padding(.bottom, needsAttention ? 14 : 3)
-        .padding(.horizontal, needsAttention ? 14 : 0)
-        .background(needsAttention ? RecordingHistoryNotice.background : .clear,
-                    in: RoundedRectangle(cornerRadius: 10))
+        .padding(.top, 10).padding(.bottom, needsAttention ? 12 : 3)
+        .padding(.horizontal, needsAttention ? 12 : 0)
+        .background(needsAttention ? StudioStyle.surface : .clear,
+                    in: RoundedRectangle(cornerRadius: StudioStyle.cardRadius))
         .overlay {
             if needsAttention {
-                RoundedRectangle(cornerRadius: 10).strokeBorder(RecordingHistoryNotice.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: StudioStyle.cardRadius).strokeBorder(StudioStyle.line, lineWidth: 1)
             }
         }
-        .padding(.bottom, needsAttention ? 10 : 0)
+        .padding(.vertical, needsAttention ? 6 : 0)
         .contentShape(Rectangle())
         .contextMenu {
             Button("Copy transcript") {
@@ -633,7 +688,7 @@ private struct RecordingHistoryRow: View {
     }
 
     private var historyActions: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 2) {
             if session.playing && session.selectedRunID == run.id || hovered || needsAttention {
                 Button {
                     if session.selectedRunID != run.id { session.stopPlayback(); session.selectedRunID = run.id }
@@ -641,18 +696,18 @@ private struct RecordingHistoryRow: View {
                 } label: {
                     Image(systemName: session.playing && session.selectedRunID == run.id ? "stop.circle" : "play.circle")
                 }
-                .buttonStyle(.plain).frame(width: 24, height: 24)
+                .buttonStyle(.studioIcon)
                 .disabled(session.phase.busy)
                 .accessibilityLabel(session.playing && session.selectedRunID == run.id ? "Stop playback" : "Listen to recording")
                 .help(session.playing && session.selectedRunID == run.id ? "Stop" : "Play")
             }
             if session.retranscribingRunID == run.id {
-                ProgressView().controlSize(.small).frame(width: 24, height: 24)
+                ProgressView().controlSize(.small).frame(width: 28, height: 28)
                     .accessibilityLabel("Re-transcribing recording")
                     .help("Re-transcribing…")
             } else if hovered || confirmDelete {
                 Button { session.retranscribeRun(run.id) } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.plain).frame(width: 24, height: 24)
+                    .buttonStyle(.studioIcon)
                     .disabled(session.busyForUpdate)
                     .accessibilityLabel("Re-transcribe recording")
                     .help("Re-transcribe")
@@ -663,17 +718,16 @@ private struct RecordingHistoryRow: View {
                     session.selectedRunID = run.id
                     copied = session.copyTranscript()
                 } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
-                    .buttonStyle(.plain).frame(width: 24, height: 24)
+                    .buttonStyle(.studioIcon)
                     .disabled(!run.hasTranscript)
                     .help(copied ? "Copied" : "Copy")
                     .accessibilityLabel(copied ? "Transcript copied" : "Copy transcript")
-
                 Rectangle().fill(StudioStyle.line)
                     .frame(width: 1, height: 14)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 6)
                     .accessibilityHidden(true)
                 Button { pendingDeletion = run.id } label: { Image(systemName: "trash") }
-                    .buttonStyle(.plain).frame(width: 24, height: 24)
+                    .buttonStyle(.studioIcon)
                     .disabled(session.retranscribingRunID == run.id)
                     .accessibilityLabel("Delete recording")
                     .help("Delete")

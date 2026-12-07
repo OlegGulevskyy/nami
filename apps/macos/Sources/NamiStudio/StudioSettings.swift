@@ -6,7 +6,7 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     public var modelFolder = ""
     public var language = "en"
     public var vocabulary = ""
-    public var transcriptFont: TranscriptFont = .sourceSans
+    public var transcriptFont: TranscriptFont = .geist
     public var appearance: StudioAppearance = .system
     public var saveAudio = false
     public var copyWhenFinished = true
@@ -55,7 +55,7 @@ public struct StudioSettings: Codable, Equatable, Sendable {
         language = try values.decodeIfPresent(String.self, forKey: .language) ?? "en"
         vocabulary = try values.decodeIfPresent(String.self, forKey: .vocabulary) ?? ""
         transcriptFont = (try values.decodeIfPresent(String.self, forKey: .transcriptFont))
-            .flatMap(TranscriptFont.init(rawValue:)) ?? .sourceSans
+            .flatMap(TranscriptFont.init(rawValue:)) ?? .geist
         appearance = (try values.decodeIfPresent(String.self, forKey: .appearance))
             .flatMap(StudioAppearance.init(rawValue:)) ?? .system
         saveAudio = try values.decodeIfPresent(Bool.self, forKey: .saveAudio) ?? false

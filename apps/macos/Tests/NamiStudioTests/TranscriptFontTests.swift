@@ -6,9 +6,9 @@ import Testing
 struct TranscriptFontTests {
     @Test func olderAndUnknownSettingsUseDefaultFont() throws {
         let decoder = JSONDecoder()
-        #expect(try decoder.decode(StudioSettings.self, from: Data("{}".utf8)).transcriptFont == .sourceSans)
+        #expect(try decoder.decode(StudioSettings.self, from: Data("{}".utf8)).transcriptFont == .geist)
         #expect(try decoder.decode(StudioSettings.self, from: Data(#"{"transcriptFont":"future-font","language":"fr"}"#.utf8)).language == "fr")
-        #expect(try decoder.decode(StudioSettings.self, from: Data(#"{"transcriptFont":"future-font"}"#.utf8)).transcriptFont == .sourceSans)
+        #expect(try decoder.decode(StudioSettings.self, from: Data(#"{"transcriptFont":"future-font"}"#.utf8)).transcriptFont == .geist)
     }
 
     @Test func selectionSurvivesSavingAndReopening() throws {
