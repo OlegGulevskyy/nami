@@ -49,10 +49,10 @@ enum TranslationFailure: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .noKey: "Translate needs a Groq key. Add it in Settings → Models."
+        case .noKey: "Translate needs a Groq key. Add it in Models."
         case .tooLong: "Too long to translate."
         case .groq(.offline), .groq(.network), .groq(.timedOut): "No answer from Groq. Check your connection and retry."
-        case .groq(.http(401)), .groq(.http(403)): "Groq rejected the key. Check it in Settings → Models."
+        case .groq(.http(401)), .groq(.http(403)): "Groq rejected the key. Check it in Models."
         case .groq(.http(429)): "Groq is busy. Try again in a minute."
         case .groq: "Couldn't translate. Try again."
         }

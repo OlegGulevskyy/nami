@@ -70,7 +70,7 @@ private func messages(_ request: URLRequest) throws -> [[String: String]] {
     await #expect(throws: TranslationFailure.groq(.offline)) { try await offline.translate(session, .first, apiKey: "k") }
     #expect(TranslationFailure.groq(.offline).localizedDescription.contains("Check your connection"))
     #expect(TranslationFailure.groq(.http(401)).localizedDescription.contains("rejected the key"))
-    #expect(TranslationFailure.noKey.localizedDescription == "Translate needs a Groq key. Add it in Settings → Models.")
+    #expect(TranslationFailure.noKey.localizedDescription == "Translate needs a Groq key. Add it in Models.")
 }
 
 @Test func translateAndItsLanguageAreRememberedAndOldSettingsStillLoad() throws {

@@ -75,7 +75,7 @@ struct FastDecodedAudio: Sendable {
         guard prepared else { throw EngineError.notPrepared }
         guard inference == nil else { throw EngineError.invalidState }
         if verifier == nil, let language, !RecognitionReview.supportedLanguages.contains(language) {
-            throw EngineError.transcriptionFailed("Parakeet does not support the selected language. Choose Groq in Settings → Models or change the transcription language.")
+            throw EngineError.transcriptionFailed("Parakeet does not support the selected language. Choose Groq in Models or change the transcription language.")
         }
         try buffer.start(sessionID)
         activeID = sessionID

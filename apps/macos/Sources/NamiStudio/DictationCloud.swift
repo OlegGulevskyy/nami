@@ -134,13 +134,13 @@ struct DictationCloudConfiguration: Sendable {
 
     func validate() throws {
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw DictationCloudError.message("Add your \(provider.title) API key in Settings → Models → Cloud dictation.")
+            throw DictationCloudError.message("Add your \(provider.title) API key in Models.")
         }
         guard !apiKey.contains(where: { $0.isWhitespace || $0.isNewline }) else {
             throw DictationCloudError.message("The \(provider.title) API key contains whitespace. Paste the key again.")
         }
         guard provider.models.contains(where: { $0.id == model }) else {
-            throw DictationCloudError.message("Choose a supported \(provider.title) model in Settings → Models.")
+            throw DictationCloudError.message("Choose a supported \(provider.title) model on the Models page.")
         }
     }
 }

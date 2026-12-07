@@ -46,7 +46,7 @@ struct GroqCleanupClient: Sendable {
 
         var errorDescription: String? {
             switch self {
-            case .http(401), .http(403): "Groq rejected the API key. Check it in Settings → Models. Original text kept."
+            case .http(401), .http(403): "Groq rejected the API key. Check it in Models. Original text kept."
             case .http(429): "Groq's rate limit was reached. Original text kept."
             case .http(let code): "Groq returned HTTP \(code). Original text kept."
             case .timedOut: "Groq didn't answer in time. Original text kept."
@@ -224,7 +224,7 @@ struct GroqTextProcessor: TextProcessor {
         self.client = client
     }
 
-    static let missingKey = "Add your Groq API key in Settings → Models to use Groq cleanup. Original text kept."
+    static let missingKey = "Add your Groq API key in Models to use Groq cleanup. Original text kept."
 
     func prepare() async throws {
         guard await apiKey() != nil else { throw CleanupFailure.unavailable(Self.missingKey) }
