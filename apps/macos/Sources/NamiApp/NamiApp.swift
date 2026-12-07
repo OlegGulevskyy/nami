@@ -110,16 +110,15 @@ struct NamiApp: App {
                        size: NSSize(width: 760, height: 600))
             try render(to: output.appendingPathComponent("shortcuts-full.png"), page: .shortcuts,
                        size: NSSize(width: 1080, height: 1600))
+            let meter = WaveformMeter()
             for phase in [StudioPhase.preparing, .recording, .processing] {
-                let levels = (0..<20).map { 0.15 + abs(sin(Double($0) * 0.65)) * 0.75 }
-                try renderView(AnyView(RecordingIndicatorView(phase: phase, levels: levels, elapsed: 12)),
+                try renderView(AnyView(RecordingIndicatorView(phase: phase, meter: meter, elapsed: 12)),
                                size: RecordingIndicatorView.windowSize,
                                to: output.appendingPathComponent("indicator-\(phase.rawValue).png"))
             }
-            let levels = (0..<20).map { 0.15 + abs(sin(Double($0) * 0.65)) * 0.75 }
-            try renderView(AnyView(RecordingIndicatorView(phase: .recording, levels: levels, elapsed: 12, finishHovered: true)),
+            try renderView(AnyView(RecordingIndicatorView(phase: .recording, meter: meter, elapsed: 12, finishHovered: true)),
                            size: RecordingIndicatorView.windowSize, to: output.appendingPathComponent("indicator-recording-hover.png"))
-            try renderView(AnyView(RecordingIndicatorView(phase: .recording, levels: levels, elapsed: 4, command: true)),
+            try renderView(AnyView(RecordingIndicatorView(phase: .recording, meter: meter, elapsed: 4, command: true)),
                            size: RecordingIndicatorView.windowSize, to: output.appendingPathComponent("indicator-command.png"))
             try renderView(AnyView(RecordingIndicatorView(phase: .processing, activity: "Reading “Fix Upside-Down Text”…")),
                            size: RecordingIndicatorView.windowSize, to: output.appendingPathComponent("indicator-command-working.png"))

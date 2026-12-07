@@ -296,9 +296,9 @@ public struct StudioView: View {
 
     /// The waveform's slot above the button.
     private var waveformSlot: some View {
-        StudioWaveform(levels: recording && !session.awaitingMicrophone ? session.meterHistory : Array(repeating: 0, count: 20),
-                       color: recording ? StudioStyle.ink : StudioStyle.lineStrong)
-            .frame(width: 140, height: 36)
+        DotMatrixWaveform(.dictation(phase: session.phase, waitingForMicrophone: session.awaitingMicrophone,
+                                     meter: session.waveformMeter), palette: .adaptive, pausesWhenInactive: true)
+            .frame(width: 300)
             .frame(maxWidth: .infinity).frame(height: 44)
             .accessibilityElement()
             .accessibilityLabel(recording ? "Microphone level \(Int(session.level * 100)) percent" : "Waveform")
