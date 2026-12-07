@@ -101,10 +101,11 @@ private func messages(_ request: URLRequest) throws -> [[String: String]] {
 }
 
 @Test func shiftOptionCommandTapsAreTheirOwnGesture() {
-    func tap(_ gesture: inout ModifierTapGesture, _ chord: CGEventFlags, at time: Double) -> ModifierTapGesture.Action? {
-        _ = gesture.handle(type: .flagsChanged, flags: .maskShift, time: time, phase: .idle)
-        _ = gesture.handle(type: .flagsChanged, flags: chord, time: time + 0.02, phase: .idle)
-        return gesture.handle(type: .flagsChanged, flags: [], time: time + 0.04, phase: .idle)
+    func tap(_ gesture: inout ModifierTapGesture, _ chord: CGEventFlags, at time: Double,
+             phase: StudioPhase = .idle) -> ModifierTapGesture.Action? {
+        _ = gesture.handle(type: .flagsChanged, flags: .maskShift, time: time, phase: phase)
+        _ = gesture.handle(type: .flagsChanged, flags: chord, time: time + 0.02, phase: phase)
+        return gesture.handle(type: .flagsChanged, flags: [], time: time + 0.04, phase: phase)
     }
     let all: CGEventFlags = [.maskShift, .maskAlternate, .maskCommand]
     var translate = ModifierTapGesture.translate
@@ -114,6 +115,12 @@ private func messages(_ request: URLRequest) throws -> [[String: String]] {
     #expect(tap(&dictation, all, at: 0) == nil && tap(&dictation, all, at: 0.2) == nil)
     var plain = ModifierTapGesture.translate
     #expect(tap(&plain, [.maskAlternate, .maskCommand], at: 0) == nil && tap(&plain, [.maskAlternate, .maskCommand], at: 0.2) == nil)
+    // While recording, two taps still toggle Translate, and neither stops the take.
+    var recording = ModifierTapGesture.translate
+    #expect(tap(&recording, all, at: 0, phase: .recording) == nil)
+    #expect(tap(&recording, all, at: 0.2, phase: .recording) == .start)
+    var stopping = ModifierTapGesture()
+    #expect(tap(&stopping, all, at: 0, phase: .recording) == nil && tap(&stopping, all, at: 0.2, phase: .recording) == nil)
 }
 
 // MARK: - Session
@@ -137,10 +144,14 @@ private func messages(_ request: URLRequest) throws -> [[String: String]] {
 @MainActor private final class ScriptedEngine: TranscriptionEngine {
     let capabilities = EngineCapabilities(incrementalProcessing: false, requiresNetwork: false)
     var transcript = "мам привет мы завтра приедем"
+    var holdFinish = false
     func prepare() async throws {}
     func start(sessionID: UUID, language: String?, vocabulary: String, onPartial: (@Sendable (String) -> Void)?) async throws {}
     func append(_ chunk: AudioChunk, sessionID: UUID) async throws {}
-    func finish(sessionID: UUID) async throws -> String { transcript }
+    func finish(sessionID: UUID) async throws -> String {
+        while holdFinish { try await Task.sleep(for: .milliseconds(5)) }
+        return transcript
+    }
     func cancel(sessionID: UUID) async {}
 }
 
@@ -175,7 +186,7 @@ private struct RejectingCleanup: TextProcessor {
     var pasteResult = TranscriptPasteResult.sent
     let session: StudioSession
 
-    init(groq: ScriptedGroq) throws {
+    init(groq: ScriptedGroq, cleanup: any TextProcessor = RejectingCleanup()) throws {
         project = FileManager.default.temporaryDirectory.appendingPathComponent("nami-translate-test-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let engine = ScriptedEngine(), capture = Capture()
@@ -187,7 +198,7 @@ private struct RejectingCleanup: TextProcessor {
             pastePreparer: { { text, _ in me?.pasted.append(text); return me?.pasteResult ?? .failed } },
             engineBuilder: { _ in engine },
             dictationKeyStore: DictationAPIKeyStore(load: { me?.keys[$0] }, save: { me?.keys[$0] = $1 }),
-            cleanupProcessors: [.groq: RejectingCleanup(), .qwen4: RejectingCleanup()],
+            cleanupProcessors: [.groq: cleanup, .qwen4: RejectingCleanup()],
             captureBuilder: { _ in capture },
             clipboardWriter: { me?.copied.append($0); return true })
         me = self
@@ -227,7 +238,9 @@ private struct RejectingCleanup: TextProcessor {
 
     session.startRecording()
     try await eventually { session.phase == .recording }
-    #expect(session.recordingMode == .translation && session.listeningLabel == "→ French")
+    #expect(session.recordingMode == .translation && session.listeningLabel == nil)
+    #expect(session.indicatorTranslate == IndicatorTranslate(on: true, target: "fr", enabled: true))
+    #expect(session.indicatorTranslate?.label == "→ FR")
     harness.capture.emit(seconds: 0.1)
     try await eventually { session.capturedSeconds >= 0.1 }
     session.stopRecording()
@@ -350,6 +363,122 @@ private struct RejectingCleanup: TextProcessor {
     #expect(!session.translation.isOpen)
 }
 
+// MARK: - The indicator's Translate switch
+
+private struct MarkingCleanup: TextProcessor {
+    var identifier = "marking"
+    func prepare() async throws {}
+    func process(_ request: CleanupRequest) async throws -> String { "Cleaned: " + request.rawText }
+}
+
+extension Harness {
+    func startTake() async throws {
+        session.startRecording()
+        try await eventually { session.phase == .recording }
+        capture.emit(seconds: 0.1)
+        try await eventually { session.capturedSeconds >= 0.1 }
+    }
+}
+
+@Test @MainActor func theIndicatorSwitchIsTheAppsOwnTranslateSetting() async throws {
+    let harness = try Harness(groq: ScriptedGroq { _, _ in http(500) })
+    let session = harness.session
+    try await harness.startTake()
+    #expect(session.indicatorTranslate == IndicatorTranslate(on: false, target: "fr", enabled: true))
+
+    // A click on the indicator flips the same saved setting the main screen and ⇧⌥⌘ use, without a notice.
+    session.toggleTranslate(announce: false)
+    #expect(session.settings.translateEnabled && session.recordingMode == .translation)
+    #expect(session.indicatorTranslate?.on == true && session.translation.notice == nil)
+    #expect(try StudioSettings.load(project: harness.project).translateEnabled)
+
+    // The main screen's button…
+    session.settings.translateEnabled = false
+    #expect(session.indicatorTranslate?.on == false && session.recordingMode == .dictation)
+    // …and ⇧⌥⌘ twice show on the indicator straight away.
+    let shortcut = ModifierRecordingShortcut()
+    for offset in [0.0, 0.2] {
+        shortcut.handle(type: .flagsChanged, flags: .maskShift, time: offset, session: session)
+        shortcut.handle(type: .flagsChanged, flags: [.maskShift, .maskAlternate, .maskCommand], time: offset + 0.02, session: session)
+        shortcut.handle(type: .flagsChanged, flags: [], time: offset + 0.04, session: session)
+    }
+    #expect(session.indicatorTranslate?.on == true && session.phase == .recording)
+
+    // Picking a language on the indicator sets the app's target, and turns Translate on when it was off.
+    session.translate(into: "de")
+    #expect(session.settings.translationTarget == "de" && session.indicatorTranslate?.label == "→ DE")
+    session.toggleTranslate(announce: false)
+    session.translate(into: "es")
+    #expect(session.settings.translateEnabled && session.settings.translationTarget == "es")
+    #expect(try StudioSettings.load(project: harness.project).translationTarget == "es")
+    session.cancel()
+    try await eventually { session.phase == .idle }
+    #expect(session.indicatorTranslate == nil)
+}
+
+@Test @MainActor func turningTranslateOnMidTakeSendsThatTakeToThePanel() async throws {
+    let groq = ScriptedGroq { request, _ in
+        let system = (try? messages(request).first?["content"]) ?? ""
+        return answer(system.contains("into German") ? "Hallo Mama, wir kommen morgen." : "Coucou maman")
+    }
+    let harness = try Harness(groq: groq)
+    let session = harness.session
+    session.settings.cleanupEnabled = false
+    try await harness.startTake()
+    #expect(session.recordingMode == .dictation)
+    session.toggleTranslate(announce: false)
+    session.translate(into: "de")
+    session.stopRecording()
+    try await eventually { session.translation.hasTranslation }
+    #expect(session.translation.state.text == "Hallo Mama, wir kommen morgen.")
+    #expect(harness.pasted.isEmpty && harness.copied.isEmpty)
+    #expect(session.translation.state.session?.target == "de")
+}
+
+@Test @MainActor func turningTranslateOffMidTakePastesItAsUsual() async throws {
+    let groq = ScriptedGroq { _, _ in
+        Issue.record("A take switched back to dictation must not be translated")
+        return http(500)
+    }
+    let harness = try Harness(groq: groq, cleanup: MarkingCleanup())
+    let session = harness.session
+    session.settings.translateEnabled = true
+    try await harness.startTake()
+    #expect(session.recordingMode == .translation)
+    session.toggleTranslate(announce: false)
+    #expect(session.recordingMode == .dictation && session.indicatorTranslate?.on == false)
+    session.stopRecording()
+    try await eventually { !harness.pasted.isEmpty }
+    #expect(harness.pasted == ["Cleaned: мам привет мы завтра приедем"])
+    #expect(!session.translation.isOpen && groq.requests.isEmpty)
+    #expect(try harness.storedRun().transcript == "Cleaned: мам привет мы завтра приедем")
+}
+
+@Test @MainActor func onceATakeStopsTheSwitchWaitsForTheNextOne() async throws {
+    let harness = try Harness(groq: ScriptedGroq { _, _ in answer("Coucou maman") })
+    let session = harness.session
+    session.settings.cleanupEnabled = false
+    harness.engine.holdFinish = true
+    try await harness.startTake()
+    session.stopRecording()
+    try await eventually { session.phase == .processing }
+    // Thinking: the switch stays in view, unclickable, and shows what this take will do.
+    #expect(session.indicatorTranslate == IndicatorTranslate(on: false, target: "fr", enabled: false))
+    session.toggleTranslate()
+    #expect(session.settings.translateEnabled && session.recordingMode == .dictation)
+    #expect(session.indicatorTranslate?.on == false)
+    harness.engine.holdFinish = false
+    try await eventually { !session.phase.busy }
+    #expect(harness.pasted == ["мам привет мы завтра приедем"] && !session.translation.hasTranslation)
+
+    harness.engine.transcript = "целую"
+    try await harness.startTake()
+    #expect(session.recordingMode == .translation)
+    session.stopRecording()
+    try await eventually { session.translation.hasTranslation }
+    #expect(harness.pasted.count == 1)
+}
+
 @Suite(.serialized) @MainActor struct TranslationPanelTests {
     @Test func thePanelShowsWithAMessageAndItsKeysActOnIt() async throws {
         _ = NSApplication.shared
@@ -378,5 +507,87 @@ private struct RejectingCleanup: TextProcessor {
         let long = TranslationPanelView.size(text: String(repeating: "Coucou maman, on arrive demain. ", count: 40), failure: "No answer from Groq.")
         #expect(short.width == 480 && long.height > short.height)
         #expect(long.height < 420)
+    }
+}
+
+@Suite(.serialized) @MainActor struct IndicatorTranslateSwitchTests {
+    /// The middle of the 文A glyph, from the indicator's own layout: discard, finish, then the switch,
+    /// whose glyph stays at its leading end while the label grows the capsule.
+    private func translateGlyph(on: Bool) -> NSPoint {
+        let view = RecordingIndicatorView.self
+        let size = view.recordingControlSize, grow = on ? IndicatorTranslate.labelWidth : 0
+        let right = (view.windowSize.width + view.capsuleWidth + grow) / 2 - view.controlsTrailing
+        return NSPoint(x: right - 2 * (size + view.controlSpacing) - grow - size / 2, y: view.windowSize.height / 2)
+    }
+
+    private func mouse(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                           pressure: type == .leftMouseUp ? 0 : 1)!
+    }
+
+    private func click(at point: NSPoint, in window: NSWindow) {
+        NSApp.sendEvent(mouse(.leftMouseDown, at: point, in: window))
+        NSApp.sendEvent(mouse(.leftMouseUp, at: point, in: window))
+    }
+
+    @Test func clickingTheSwitchFlipsTranslateWithoutTakingFocus() async throws {
+        _ = NSApplication.shared
+        let harness = try Harness(groq: ScriptedGroq { _, _ in http(500) })
+        let session = harness.session
+        session.settings.cleanupEnabled = false
+        let indicator = RecordingIndicatorController(session: session)
+        defer { indicator.panel?.orderOut(nil) }
+        // Stands in for the app being dictated into, with the cursor in a text field.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 120), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let field = NSTextField(frame: NSRect(x: 20, y: 40, width: 280, height: 24))
+        window.contentView?.addSubview(field)
+        window.orderBack(nil)
+        window.makeKey()
+        defer { window.orderOut(nil) }
+        window.makeFirstResponder(field)
+        let typing = window.firstResponder
+        // Key only when the test process is the active app; activating it would take focus from the Mac's user.
+        let key = NSApp.keyWindow
+        let active = NSApp.isActive
+        let frontmost = NSWorkspace.shared.frontmostApplication
+
+        try await harness.startTake()
+        try await eventually { indicator.panel?.isVisible == true && indicator.panel?.ignoresMouseEvents == false }
+        let panel = try #require(indicator.panel)
+        #expect(panel.styleMask.contains(.nonactivatingPanel) && !panel.canBecomeKey && !panel.canBecomeMain)
+        let content = try #require(panel.contentView)
+        #expect(content.acceptsFirstMouse(for: mouse(.leftMouseDown, at: .zero, in: panel)))
+        func focusStays() {
+            #expect(NSApp.keyWindow === key && window.firstResponder === typing && !panel.isKeyWindow)
+            #expect(NSApp.isActive == active && NSWorkspace.shared.frontmostApplication == frontmost)
+        }
+
+        click(at: translateGlyph(on: false), in: panel)
+        try await eventually { session.settings.translateEnabled }
+        #expect(session.recordingMode == .translation && session.translation.notice == nil)
+        focusStays()
+
+        // A right-click lists the target languages; choosing one sets the app's target.
+        try await Task.sleep(for: .milliseconds(500))
+        let menu = try #require(content.menu(for: mouse(.rightMouseDown, at: translateGlyph(on: true), in: panel)))
+        #expect(menu.items.map(\.title) == ["Translate into", "French", "English", "Russian", "German", "Spanish", "Italian"])
+        #expect(menu.items.filter { $0.state == .on }.map(\.title) == ["French"])
+        let german = try #require(menu.items.firstIndex { $0.title == "German" })
+        menu.performActionForItem(at: german)
+        try await eventually { session.settings.translationTarget == "de" }
+        #expect(session.settings.translateEnabled)
+        focusStays()
+
+        // Off again before stopping: this take is pasted like any dictation.
+        click(at: translateGlyph(on: true), in: panel)
+        try await eventually { !session.settings.translateEnabled }
+        focusStays()
+        session.stopRecording()
+        try await eventually { !harness.pasted.isEmpty }
+        #expect(harness.pasted == ["мам привет мы завтра приедем"] && !session.translation.hasTranslation)
+        focusStays()
     }
 }

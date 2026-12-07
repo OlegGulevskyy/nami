@@ -207,12 +207,20 @@ Speak in any language and get a message in another one, with the same prompt,
 models and tones as Translate in Nami for iOS. Turn it on in **Models → Language →
 Translate** and choose the language to write in (French, English, Russian, German,
 Spanish or Italian). Both are remembered. Press **⇧⌥⌘ twice** to turn Translate on
-or off from any app; a short notice confirms it. With conventional shortcuts, assign
-**Translate on / off** in **Settings → Shortcuts**. Translate needs a Groq key
-(**Models**).
+or off from any app, even while recording; a short notice confirms it. With
+conventional shortcuts, assign **Translate on / off** in **Settings → Shortcuts**.
+Translate needs a Groq key (**Models**).
 
-With Translate on, the recording indicator shows the target language (**→ French**)
-instead of **Listening**. After Stop, Nami transcribes as usual, then opens a small
+The recording indicator has a **文A** button beside Finish. Click it to turn Translate
+on or off while you speak; it is the same setting as the main screen's Translate and
+⇧⌥⌘. When on, it is bright and shows the target language (**→ FR**); right-click it to
+pick another language. Clicking it leaves the keyboard in the app you are dictating
+into. Whatever Translate is set to when you stop decides that recording: on, it goes
+to the translation panel; off, it is pasted like any dictation. While Nami is thinking,
+the button stays in view but can't be clicked; a change then applies to the next
+recording.
+
+After Stop with Translate on, Nami transcribes as usual, then opens a small
 panel where the indicator was instead of pasting. It shows what you said while Groq
 writes the translation, then the translation:
 

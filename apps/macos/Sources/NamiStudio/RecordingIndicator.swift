@@ -95,6 +95,14 @@ private final class RecordingIndicatorPanel: NSPanel {
 /// The panel never becomes key, so clicks must act without a focusing click first.
 private final class IndicatorHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// SwiftUI wraps a menu section in separators; the language menu starts with its title instead.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let menu = super.menu(for: event) else { return nil }
+        while menu.items.first?.isSeparatorItem == true { menu.removeItem(at: 0) }
+        while menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.items.count - 1) }
+        return menu
+    }
 }
 
 extension StudioSession {
@@ -102,11 +110,36 @@ extension StudioSession {
 
     var listeningLabel: String? {
         switch recordingMode {
-        case .translation: "→ " + (LanguageNames.english(settings.translationTarget) ?? TranslationLanguages.code(settings.translationTarget))
         case .instruction: "Change it"
-        case .dictation, .command: nil
+        case .dictation, .command, .translation: nil
         }
     }
+
+    /// Dictation and translation takes show the Translate switch. Once a take stops,
+    /// it shows what that take will do and no longer takes clicks.
+    var indicatorTranslate: IndicatorTranslate? {
+        guard recordingMode == .dictation || recordingMode == .translation,
+              phase == .preparing || phase == .recording || phase == .processing else { return nil }
+        return IndicatorTranslate(on: recordingMode == .translation, target: settings.translationTarget,
+                                  enabled: phase == .recording)
+    }
+}
+
+/// The indicator's Translate switch: the app's own Translate setting and target language.
+public struct IndicatorTranslate: Equatable, Sendable {
+    public var on: Bool
+    public var target: String
+    public var enabled: Bool
+
+    public init(on: Bool, target: String = TranslationLanguages.defaultTarget, enabled: Bool = true) {
+        self.on = on
+        self.target = target
+        self.enabled = enabled
+    }
+
+    var label: String { "→ " + TranslationLanguages.code(target) }
+    /// How much the switch grows to name the language. Every target is a two-letter code.
+    static let labelWidth = ceil(PillMetrics.text("→ FR", Geist.nsFont(.mono, size: 11, weight: .medium))) + 9
 }
 
 private struct SessionRecordingIndicator: View {
@@ -120,17 +153,21 @@ private struct SessionRecordingIndicator: View {
                                offersSystemDefault: session.offersSystemDefaultMicrophone,
                                microphoneIssue: session.microphoneIssue,
                                command: session.recordingMode == .command, label: session.listeningLabel,
+                               translate: session.indicatorTranslate,
                                activity: session.commandCenter.activity,
                                card: session.phase.busy ? nil : session.commandCenter.card,
                                onChooseMicrophone: { session.chooseMicrophone($0) },
                                onFinish: { session.stopRecording() }, onCancel: { session.cancel() },
+                               onToggleTranslate: { session.toggleTranslate(announce: false) },
+                               onTranslateTarget: { session.translate(into: $0) },
                                onCardButton: { session.commandCenter.press($0) }, onDismissCard: { session.commandCenter.dismissCard() })
     }
 }
 
 /// Also used by the developer snapshot command without opening the microphone.
 public struct RecordingIndicatorView: View {
-    public static let windowSize = NSSize(width: 352, height: 72)
+    /// Wide enough for the capsule to grow when Translate shows its language.
+    public static let windowSize = NSSize(width: 392, height: 72)
     static let capsuleWidth: CGFloat = 336
     static let microphoneRowHeight: CGFloat = 26
     let phase: StudioPhase
@@ -147,8 +184,9 @@ public struct RecordingIndicatorView: View {
     let microphoneIssue: String?
     /// Recording a command for the command center rather than dictation.
     let command: Bool
-    /// Replaces "Listening", such as for a message to translate.
+    /// Replaces "Listening", such as for an instruction to change a translation.
     let label: String?
+    let translate: IndicatorTranslate?
     /// What the command center is doing, shown while it works.
     let activity: String?
     let card: CommandCard?
@@ -156,6 +194,8 @@ public struct RecordingIndicatorView: View {
     /// Stops the recording and transcribes it, like pressing the shortcut again.
     let onFinish: () -> Void
     let onCancel: () -> Void
+    let onToggleTranslate: () -> Void
+    let onTranslateTarget: (String) -> Void
     let onCardButton: (CommandCard.Button) -> Void
     let onDismissCard: () -> Void
     /// Snapshot only: draws the finish button as if the pointer were over it.
@@ -164,10 +204,11 @@ public struct RecordingIndicatorView: View {
     public init(phase: StudioPhase, meter: WaveformMeter? = nil, elapsed: Double = 0, cleaning: Bool = false,
                 pasting: Bool = false, destination: String? = nil, notice: String? = nil, waitingForMicrophone: Bool = false,
                 microphones: [AudioInputDevice] = [], selectedMicrophone: String? = nil, offersSystemDefault: Bool = false,
-                microphoneIssue: String? = nil, command: Bool = false, label: String? = nil, activity: String? = nil,
-                card: CommandCard? = nil,
+                microphoneIssue: String? = nil, command: Bool = false, label: String? = nil,
+                translate: IndicatorTranslate? = nil, activity: String? = nil, card: CommandCard? = nil,
                 onChooseMicrophone: @escaping (String?) -> Void = { _ in }, onFinish: @escaping () -> Void = {},
-                onCancel: @escaping () -> Void = {},
+                onCancel: @escaping () -> Void = {}, onToggleTranslate: @escaping () -> Void = {},
+                onTranslateTarget: @escaping (String) -> Void = { _ in },
                 onCardButton: @escaping (CommandCard.Button) -> Void = { _ in }, onDismissCard: @escaping () -> Void = {},
                 finishHovered: Bool = false) {
         self.phase = phase
@@ -184,11 +225,14 @@ public struct RecordingIndicatorView: View {
         self.microphoneIssue = microphoneIssue
         self.command = command
         self.label = label
+        self.translate = translate
         self.activity = activity
         self.card = card
         self.onChooseMicrophone = onChooseMicrophone
         self.onFinish = onFinish
         self.onCancel = onCancel
+        self.onToggleTranslate = onToggleTranslate
+        self.onTranslateTarget = onTranslateTarget
         self.onCardButton = onCardButton
         self.onDismissCard = onDismissCard
         self.finishHovered = finishHovered
@@ -235,22 +279,28 @@ public struct RecordingIndicatorView: View {
                     ?? (phase == .recording && !waitingForMicrophone
                         ? (command ? "Nami is listening for a command" : "Nami is recording" + (destination.map { " for \($0)" } ?? ""))
                         : "Nami: \(status)"))
-            if recordingControls {
+            if trailingControls {
                 // Finish in green, discard in grey at the far edge: the colour and icon
                 // say which one keeps the take.
-                HStack(spacing: 10) {
-                    FinishButton(label: command ? "Run command" : "Finish and transcribe",
-                                 hovering: finishHovered, action: onFinish)
-                    discardButton
+                HStack(spacing: Self.controlSpacing) {
+                    if let translate = shownTranslate {
+                        TranslateSwitch(state: translate, toggle: onToggleTranslate, choose: onTranslateTarget)
+                    }
+                    if recordingControls {
+                        FinishButton(label: command ? "Run command" : "Finish and transcribe",
+                                     hovering: finishHovered, action: onFinish)
+                        discardButton
+                    }
                 }
             }
         }
         .foregroundStyle(StudioStyle.Indicator.foreground)
         .padding(.leading, 18)
-        .padding(.trailing, recordingControls ? 12 : 18)
-        .frame(width: Self.capsuleWidth, height: 52)
+        .padding(.trailing, trailingControls ? Self.controlsTrailing : 18)
+        .frame(width: Self.capsuleWidth + (shownTranslate?.on == true ? IndicatorTranslate.labelWidth : 0), height: 52)
         .background(StudioStyle.Indicator.background, in: Capsule())
         .overlay(Capsule().strokeBorder(StudioStyle.Indicator.line))
+        .animation(StageStyle.morph, value: shownTranslate?.on)
         .frame(width: Self.windowSize.width, height: Self.windowSize.height)
         .preferredColorScheme(.dark)
     }
@@ -353,8 +403,12 @@ public struct RecordingIndicatorView: View {
     }
 
     private var recordingControls: Bool { notice == nil && phase == .recording }
+    private var shownTranslate: IndicatorTranslate? { notice == nil ? translate : nil }
+    private var trailingControls: Bool { recordingControls || shownTranslate != nil }
 
     static let recordingControlSize: CGFloat = 26
+    static let controlSpacing: CGFloat = 10
+    static let controlsTrailing: CGFloat = 12
 
     private var discardButton: some View {
         Button(action: onCancel) {
@@ -444,6 +498,47 @@ extension RecordingIndicatorView {
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Nami command: \(card.title)")
+    }
+}
+
+/// 文A turns Translate on or off for this take; on, it names the language, which a right-click changes.
+private struct TranslateSwitch: View {
+    let state: IndicatorTranslate
+    let toggle: () -> Void
+    let choose: (String) -> Void
+
+    private var name: String { LanguageNames.english(state.target) ?? TranslationLanguages.code(state.target) }
+
+    var body: some View {
+        let size = RecordingIndicatorView.recordingControlSize
+        Button(action: toggle) {
+            HStack(spacing: 0) {
+                TranslateGlyph().stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+                    .frame(width: 15, height: 15)
+                    .frame(width: size, height: size)
+                Text(state.label).font(.geistMono(11, .medium)).fixedSize()
+                    .frame(width: state.on ? IndicatorTranslate.labelWidth : 0, alignment: .leading)
+                    .opacity(state.on ? 1 : 0)
+                    .clipped()
+            }
+            .foregroundStyle(state.on ? StudioStyle.Indicator.foreground : StudioStyle.Indicator.quiet.opacity(0.5))
+            .background(state.on ? StudioStyle.Indicator.pressed : StudioStyle.Indicator.fill, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!state.enabled)
+        .opacity(state.enabled ? 1 : 0.7)
+        .contextMenu {
+            Section("Translate into") {
+                ForEach(TranslationLanguages.targets, id: \.self) { code in
+                    Toggle(LanguageNames.english(code) ?? code,
+                           isOn: Binding(get: { code == state.target }, set: { _ in choose(code) }))
+                }
+            }
+        }
+        .help(state.on ? "Translate into \(name) · right-click for another language" : "Translate this take")
+        .accessibilityLabel("Translate")
+        .accessibilityValue(state.on ? "On, into \(name)" : "Off")
     }
 }
 

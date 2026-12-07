@@ -121,6 +121,16 @@ struct NamiApp: App {
             }
             try renderView(AnyView(RecordingIndicatorView(phase: .recording, meter: meter, elapsed: 12, finishHovered: true)),
                            size: RecordingIndicatorView.windowSize, to: output.appendingPathComponent("indicator-recording-hover.png"))
+            let translateStates: [(String, StudioPhase, IndicatorTranslate)] = [
+                ("off", .recording, IndicatorTranslate(on: false)), ("on", .recording, IndicatorTranslate(on: true)),
+                ("on-thinking", .processing, IndicatorTranslate(on: true, enabled: false)),
+                ("off-thinking", .processing, IndicatorTranslate(on: false, enabled: false)),
+            ]
+            for (name, phase, translate) in translateStates {
+                try renderView(AnyView(RecordingIndicatorView(phase: phase, meter: meter, elapsed: 12, translate: translate)),
+                               size: RecordingIndicatorView.windowSize,
+                               to: output.appendingPathComponent("indicator-translate-\(name).png"))
+            }
             try renderView(AnyView(RecordingIndicatorView(phase: .recording, meter: meter, elapsed: 4, command: true)),
                            size: RecordingIndicatorView.windowSize, to: output.appendingPathComponent("indicator-command.png"))
             try renderView(AnyView(RecordingIndicatorView(phase: .processing, activity: "Reading “Fix Upside-Down Text”…")),

@@ -11,25 +11,30 @@ struct ModifierTapGesture {
     static let leftCommandKey = CGEventFlags(rawValue: 0x08)
     /// Commands: the right Command key alone. Neither macOS nor apps use it by itself.
     static var command: Self { Self(target: .maskCommand, requiredKeys: rightCommandKey, excludedKeys: leftCommandKey) }
-    /// Translate on or off: the dictation chord with Shift.
-    static var translate: Self { Self(target: [.maskShift, .maskAlternate, .maskCommand]) }
+    /// Translate on or off: the dictation chord with Shift, tapped twice even while recording.
+    static var translate: Self { Self(target: [.maskShift, .maskAlternate, .maskCommand], stopsWithOneTap: false) }
 
     let target: CGEventFlags
     let requiredKeys: CGEventFlags
     let excludedKeys: CGEventFlags
+    let stopsWithOneTap: Bool
     private var firstTap: Double?
     private var pressedAt: Double?
     private var sawChord = false
     private var interrupted = false
     private var phase: StudioPhase?
 
-    init(target: CGEventFlags = Self.chord, requiredKeys: CGEventFlags = [], excludedKeys: CGEventFlags = []) {
+    init(target: CGEventFlags = Self.chord, requiredKeys: CGEventFlags = [], excludedKeys: CGEventFlags = [],
+         stopsWithOneTap: Bool = true) {
         self.target = target
         self.requiredKeys = requiredKeys
         self.excludedKeys = excludedKeys
+        self.stopsWithOneTap = stopsWithOneTap
     }
 
-    mutating func reset() { self = Self(target: target, requiredKeys: requiredKeys, excludedKeys: excludedKeys) }
+    mutating func reset() {
+        self = Self(target: target, requiredKeys: requiredKeys, excludedKeys: excludedKeys, stopsWithOneTap: stopsWithOneTap)
+    }
 
     mutating func handle(type: CGEventType, flags: CGEventFlags, time: Double, phase: StudioPhase) -> Action? {
         if self.phase != phase {
@@ -59,7 +64,7 @@ struct ModifierTapGesture {
         sawChord = false
         interrupted = false
         guard valid else { firstTap = nil; return nil }
-        if phase == .recording { firstTap = nil; return .stop }
+        if phase == .recording && stopsWithOneTap { firstTap = nil; return .stop }
         if let firstTap, time - firstTap <= 0.5 {
             self.firstTap = nil
             return .start

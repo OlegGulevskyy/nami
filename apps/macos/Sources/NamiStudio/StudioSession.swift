@@ -507,6 +507,7 @@ public final class StudioSession {
         // Before any engine rebuild below reads it.
         cleanupService.serverConnection.endpoint = serverEndpoint
         if settings.cleanupEnabled { cleanupService.prewarm(settings.cleanupEngine) }
+        followTranslateSwitch()
         if !phase.busy {
             if engineKey != key(settings) {
                 retainUnfinishedPreparation()
@@ -520,6 +521,16 @@ public final class StudioSession {
         }
         do { try settings.save(project: project) }
         catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Until a take stops, the Translate switch decides whether it is translated or pasted.
+    private func followTranslateSwitch() {
+        guard phase == .preparing || phase == .recording || phase == .choosingMicrophone,
+              recordingMode == .dictation || recordingMode == .translation else { return }
+        let mode: RecordingMode = settings.translateEnabled ? .translation : .dictation
+        guard mode != recordingMode else { return }
+        recordingMode = mode
+        if mode == .translation { translation.warm() }
     }
 
     public func startRecording(mode: RecordingMode = .dictation) {
@@ -541,6 +552,7 @@ public final class StudioSession {
         debugging.stopPlayback()
         let id = begin(mode: mode), date = Date()
         status = "Starting microphone…"
+        let plain = settings
         var configured = settings
         if mode == .translation || mode == .instruction {
             // Groq translates what was said; nothing is cleaned up, quoted or pasted until Insert.
@@ -560,7 +572,8 @@ public final class StudioSession {
             commandCenter.dismissCard()
         }
         let options = configured
-        let paste = options.pasteWhenFinished ? pastePreparer() : nil
+        // A translation take may be switched back to dictation, so it keeps the paste target too.
+        let paste = (mode == .translation ? plain : options).pasteWhenFinished ? pastePreparer() : nil
         let prompt = selectedPrompt?.reference ?? ""
         // Read what is on screen now, while the microphone starts; capped, so Stop never waits for it.
         // Only Groq cleanup uses it, to spell names and terms, so nothing is read otherwise.
@@ -672,6 +685,7 @@ public final class StudioSession {
                 capture.stop()
                 self.capture = nil
                 try self.check(id)
+                let taken = self.recordingMode
                 // A silent device must not look like a history or extra-copy failure.
                 guard !samples.isEmpty else { throw AudioInputError.noAudioReceived }
                 let stop = self.stoppedAt ?? .now
@@ -697,13 +711,15 @@ public final class StudioSession {
                 try self.check(id)
                 rawText = text
                 let screen = await screenContext?.value
-                switch mode {
+                switch taken {
                 case .command:
                     await self.completeCommand(id: id, date: date, text: text, samples: samples, statistics: stats,
                                                latency: Self.seconds(since: stop), input: self.inputName, options: options, prompt: prompt)
                 case .translation:
+                    var translating = options
+                    translating.translationTarget = self.settings.translationTarget
                     self.completeTranslation(id: id, date: date, text: text, samples: samples, statistics: stats,
-                                             latency: Self.seconds(since: stop), input: self.inputName, options: options, prompt: prompt)
+                                             latency: Self.seconds(since: stop), input: self.inputName, options: translating, prompt: prompt)
                 case .instruction:
                     self.translation.instruct(text)
                     self.status = "Rewriting the translation…"
@@ -711,7 +727,8 @@ public final class StudioSession {
                 case .dictation:
                     try await self.complete(id: id, date: date, text: text, samples: samples, statistics: stats,
                                   latency: Self.seconds(since: stop), input: self.inputName,
-                                  options: options, prompt: prompt, paste: paste, allowsPin: true, runsActions: true,
+                                  options: mode == .translation ? plain : options, prompt: prompt, paste: paste,
+                                  allowsPin: true, runsActions: true,
                                   speculative: speculative, highlights: highlights, screenContext: screen)
                 }
                 await speculative?.cancel()
@@ -1156,10 +1173,11 @@ public final class StudioSession {
         phase = .idle
     }
 
-    public func toggleTranslate() {
+    /// The indicator shows the switch itself, so it does not announce it.
+    public func toggleTranslate(announce: Bool = true) {
         guard !settings.translateEnabled else {
             settings.translateEnabled = false
-            translation.showNotice("Translate off")
+            if announce { translation.showNotice("Translate off") }
             return
         }
         guard (try? hasDictationKey(.groq)) ?? false else {
@@ -1167,7 +1185,14 @@ public final class StudioSession {
             return
         }
         settings.translateEnabled = true
-        translation.showNotice("Translate on · \(TranslationLanguages.code(settings.translationTarget))")
+        if announce { translation.showNotice("Translate on · \(TranslationLanguages.code(settings.translationTarget))") }
+    }
+
+    /// Picking a language on the indicator also turns Translate on, as on the main screen.
+    public func translate(into language: String) {
+        guard TranslationLanguages.targets.contains(language) else { return }
+        settings.translationTarget = language
+        if !settings.translateEnabled { toggleTranslate(announce: false) }
     }
 
     public func retargetTranslation(_ language: String) {
