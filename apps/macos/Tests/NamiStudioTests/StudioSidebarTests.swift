@@ -5,15 +5,17 @@ import Testing
 @MainActor struct StudioSidebarTests {
     @Test func sidebarListsMainPagesFirstAndKeepsSettingsSectionsInTabs() {
         typealias Page = StudioView.Page
-        #expect(Page.primary == [.history, .vocabulary, .snippets, .actions])
+        #expect(Page.primary == [.dictate, .model, .vocabulary, .snippets, .actions])
         #expect(Page.secondary == [.settings])
-        #expect(Page.settingsTabs == [.settings, .shortcuts, .model])
+        #expect(Page.settingsTabs == [.settings, .shortcuts])
         // Every page is reachable from the sidebar or the Settings tabs.
         #expect(Set(Page.primary + Page.secondary + Page.settingsTabs) == Set(Page.allCases))
         #expect(Page.settingsTabs.allSatisfy { $0.settingsPage != nil && $0.sidebarPage == .settings })
-        #expect(Page.primary.map(\.shortcutKey) == Array("1234"))
+        #expect(Page.primary.map(\.shortcutKey) == Array("12345"))
         #expect(Page.vocabulary.settingsPage == nil)
         #expect(Page.vocabulary.sidebarPage == .vocabulary)
+        #expect(Page.model.settingsPage == nil)
+        #expect(Page.model.sidebarPage == .model)
         #expect(Page.settingsTabs.allSatisfy { $0.shortcutKey == nil })
         #expect(Page.settings.shortcutLabel == "⌘,")
         for page in Page.allCases {

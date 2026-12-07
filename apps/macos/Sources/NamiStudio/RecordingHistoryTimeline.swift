@@ -171,7 +171,8 @@ private struct HistoryDateHeader: View {
             component(date.formatted(format.year()))
                 .monospacedDigit()
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(.geist(11, .medium))
+        .tracking(0.5)
         .foregroundStyle(StudioStyle.quiet)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(date.formatted(format.day().month(.wide).year()))

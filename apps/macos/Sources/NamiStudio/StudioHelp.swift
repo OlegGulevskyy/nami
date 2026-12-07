@@ -1,0 +1,51 @@
+extension StudioView.Page {
+    var help: (title: String, lines: [String])? {
+        switch self {
+        case .dictate: nil
+        case .model: ("Models", [
+            "Speech to text turns your voice into text. Text cleanup is a separate step after it, and works with either choice.",
+            "Local Parakeet runs on this Mac. Download it once, about 630 MB; your audio stays on your Mac.",
+            "Cloud Groq sends your audio and vocabulary to Groq with your API key. Groq bills usage to your account.",
+            "Cleanup fixes punctuation, removes filler words and spells names and terms before Nami pastes.",
+            "Groq cleanup sends the text, your vocabulary and the app you are dictating into to Groq, in about a quarter of a second. If Groq is slow or offline, Nami pastes the original text after at most 2.5 seconds.",
+            "Local Qwen uses Qwen 3 4B on this Mac, about 2.3 GB. Nothing leaves your Mac.",
+            "Your Groq API key is stored in the Keychain. Switching applies immediately.",
+            "Screen context: with Groq cleanup, Nami reads the app and the text near your cursor when recording starts, to spell names and terms. It never reads password fields or password managers, uses the Accessibility permission, and isn't saved in history.",
+            "Quote highlighted text replaces “this” or “that” with the text you highlight while recording. In Google Docs, Nami briefly copies the selection, then restores your clipboard.",
+        ])
+        case .vocabulary: ("Vocabulary", [
+            "Add names and technical terms, separated by commas or new lines. Changes save automatically and apply to your next transcription.",
+            "Keep the list short. Vocabulary provides recognition hints and consistent capitalization; it does not guarantee a spelling.",
+        ])
+        case .snippets: ("Snippets", [
+            "Say a trigger word, one of a snippet’s phrases, then the details. Nami pastes the snippet’s text instead of your words.",
+            "“free env snippet for Excel add-in, Users API”",
+            "Phrases are separated by commas. In the text, {{ }} marks where details go, e.g. {{apps}}. One placeholder gets every detail, joined with commas; several are filled in order.",
+            "Matching is word for word, not translated: for each language, add a trigger word and phrases as you say them, e.g. “snippet, сниппет”.",
+            "Recordings without a trigger word are pasted as usual. Leave the trigger words empty to turn snippets off.",
+        ])
+        case .actions: ("Actions", [
+            "Start a recording with one of an action’s phrases. Nami runs its steps in order instead of pasting your words.",
+            "“Open Excel repo”",
+            "A step can open a link, app, file, or folder, optionally in a chosen app, run a Shortcut, or run a shell command.",
+            "Put {{ }} in a step to use the words said after the phrase, e.g. github.com/search?q={{query}}. Without it, the phrase must be all you say.",
+            "Matching is word for word, not translated: add the phrases in each language you speak, e.g. “open Excel repo, открой репозиторий Excel”.",
+            "Other recordings are pasted as usual. History shows which action ran.",
+        ])
+        case .settings: ("Settings", [
+            "Setup lists what Nami needs: Microphone to record, Input Monitoring for shortcuts in other apps, and Accessibility to paste into your text field. Enable Nami in System Settings → Privacy & Security.",
+            "Input volume also changes this microphone’s level in other apps.",
+            "Recording history keeps every recording and transcript. Extra audio copies save another WAV of each recording in the folder you choose.",
+            "Storage is what Nami keeps on this Mac: downloaded models, recording history, other app data (settings, snippets, actions and debugging data) and caches.",
+            "Agent skills teach coding agents to use Nami’s command-line tools. They are installed into the folder your agent reads.",
+        ])
+        case .shortcuts: ("Shortcuts", [
+            "Press and release Option–Command twice within half a second to record, then once to finish. Turn taps off to assign your own recording shortcuts.",
+            "To pin a destination, focus a text field and use Pin / unpin input. Your next transcript goes there. Press again to unpin.",
+            "Tap the right Command key twice, say what to do, then tap it once. A local model picks what to do: start, open, or message a T3 Code task, or run one of your actions. Your own words go to the agent.",
+            "“New task in nami: … I’ll add screenshots” opens a draft instead of sending it.",
+            "Click a shortcut to change its keys. Search, recording, and import shortcuts apply on the Dictate page.",
+        ])
+        }
+    }
+}
