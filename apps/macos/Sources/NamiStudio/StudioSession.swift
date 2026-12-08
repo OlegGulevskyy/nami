@@ -191,6 +191,7 @@ public final class StudioSession {
     public private(set) var pinnedDestination: PinnedTranscriptDestination?
     public private(set) var pinNotice: String?
     public let debugging: DebuggingSession
+    public let labs: LabsLibrary
     public var snippets = SnippetLibrary() {
         didSet {
             guard snippets != oldValue, !snippetsLoadFailed, !applyingStoredSnippets else { return }
@@ -274,6 +275,7 @@ public final class StudioSession {
                 actionRunner: @escaping ActionStepRunner = { _ in throw StudioError.message("Actions are unavailable.") },
                 // Unavailable by default: the live services start agents and load a 4B model.
                 commandServices: CommandServices = .unavailable,
+                labsEnvironment: LabsEnvironment = .unavailable,
                 clipboardWriter: @escaping @MainActor (String) -> Bool) {
         self.project = project
         self.historyStore = RecordingHistoryStore(directory: historyDirectory ?? RecordingHistoryStore.defaultDirectory)
@@ -282,6 +284,9 @@ public final class StudioSession {
         self.actionRunner = actionRunner
         let debuggingDirectory = historyDirectory?.appendingPathComponent("InternalDebugging")
             ?? RecordingHistoryStore.defaultDirectory.deletingLastPathComponent().appendingPathComponent("InternalDebugging")
+        self.labs = LabsLibrary(directory: historyDirectory?.appendingPathComponent("Labs")
+            ?? RecordingHistoryStore.defaultDirectory.deletingLastPathComponent().appendingPathComponent("Labs"),
+            environment: labsEnvironment)
         let serverConnection = NamiServerConnection()
         let dictationKeys = dictationKeyStore ?? (CommandLine.arguments.contains("--snapshot") ? .unavailable : .keychain())
         self.dictationKeys = dictationKeys
@@ -507,6 +512,7 @@ public final class StudioSession {
         // Before any engine rebuild below reads it.
         cleanupService.serverConnection.endpoint = serverEndpoint
         if settings.cleanupEnabled { cleanupService.prewarm(settings.cleanupEngine) }
+        if !settings.collectsTrainingData || !settings.labs.observeCorrections { labs.stopObserving() }
         followTranslateSwitch()
         if !phase.busy {
             if engineKey != key(settings) {
@@ -710,6 +716,7 @@ public final class StudioSession {
                 let text = try await engine.finish(sessionID: id)
                 try self.check(id)
                 rawText = text
+                let confidence = engine.recognitionConfidence(sessionID: id)
                 let screen = await screenContext?.value
                 switch taken {
                 case .command:
@@ -729,7 +736,8 @@ public final class StudioSession {
                                   latency: Self.seconds(since: stop), input: self.inputName,
                                   options: mode == .translation ? plain : options, prompt: prompt, paste: paste,
                                   allowsPin: true, runsActions: true,
-                                  speculative: speculative, highlights: highlights, screenContext: screen)
+                                  speculative: speculative, highlights: highlights, screenContext: screen,
+                                  confidence: confidence)
                 }
                 await speculative?.cancel()
             } catch {
@@ -1266,7 +1274,8 @@ public final class StudioSession {
                           latency: Double, input: String, options: StudioSettings, prompt: String,
                           paste: PreparedTranscriptPaste? = nil, allowsPin: Bool = false, runsActions: Bool = false,
                           replacing previous: RecordingRun? = nil, speculative: SpeculativeCleanup? = nil,
-                          highlights: [CapturedHighlight] = [], screenContext: ScreenContext? = nil) async throws {
+                          highlights: [CapturedHighlight] = [], screenContext: ScreenContext? = nil,
+                          confidence: RecognitionConfidence? = nil) async throws {
         let started = ContinuousClock.now
         // Only live dictation runs actions; imports and retries just transcribe.
         refreshActionsIfChanged()
@@ -1334,6 +1343,7 @@ public final class StudioSession {
             runs.insert(run, at: 0)
         }
         selectedRunID = id
+        var pasted = false
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             status = "No speech recognized. Listen back to check the recording."
         } else if allowsPin, let destination = pinnedDestination {
@@ -1352,6 +1362,7 @@ public final class StudioSession {
             } else if let paste {
                 isPasting = true
                 let result = await paste(text, true)
+                pasted = result.pasted
                 let copied = !result.pasted && options.copyWhenFinished && copyToClipboard(text)
                 status = result.status(copied: copied)
             } else if options.copyWhenFinished && copyToClipboard(text) {
@@ -1367,6 +1378,12 @@ public final class StudioSession {
         isPasting = false
         // Keep the indicator processing until publication and the paste handoff finish.
         phase = .idle
+        if runsActions, previous == nil, settings.collectsTrainingData {
+            labs.collect(TrainingCapture(samples: samples, duration: statistics.duration, rawTranscript: original,
+                                         insertedText: snippet == nil ? text : nil, language: options.language,
+                                         speaker: settings.labs.speaker, engine: options.engine, confidence: confidence,
+                                         observe: pasted && snippet == nil && settings.labs.observeCorrections))
+        }
     }
 
     private func highlightStillSelected(_ highlights: [CapturedHighlight]) async -> Bool {

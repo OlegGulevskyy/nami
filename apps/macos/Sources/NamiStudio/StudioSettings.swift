@@ -37,6 +37,9 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     /// Model choices and regions are safe to persist; API keys live only in Keychain.
     public var cloudModels: [String: String] = [:]
     public var cloudRegions: [String: DictationCloudRegion] = [:]
+    public var labsEnabled = false
+    public var labs = LabsSettings()
+    public var collectsTrainingData: Bool { labsEnabled && labs.collect }
     public func cloudModel(for provider: DictationProvider) -> String {
         cloudModels[provider.rawValue] ?? provider.models[0].id
     }
@@ -49,7 +52,7 @@ public struct StudioSettings: Codable, Equatable, Sendable {
         case engine, modelFolder, language, vocabulary, transcriptFont, appearance, recordButton, saveAudio, copyWhenFinished, pasteWhenFinished, audioDirectory, microphoneUID, skillsFolder
         case cleanupEnabled, cleanupEngine, cleanupTimeoutSeconds, cleanupUseMemory, cleanupChosen, screenContextEnabled
         case quoteHighlights, translateEnabled, translationTarget, serverURL
-        case cloudModels, cloudRegions
+        case cloudModels, cloudRegions, labsEnabled, labs
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,6 +87,8 @@ public struct StudioSettings: Codable, Equatable, Sendable {
         serverURL = try values.decodeIfPresent(String.self, forKey: .serverURL) ?? ""
         cloudModels = try values.decodeIfPresent([String: String].self, forKey: .cloudModels) ?? [:]
         cloudRegions = try values.decodeIfPresent([String: DictationCloudRegion].self, forKey: .cloudRegions) ?? [:]
+        labsEnabled = try values.decodeIfPresent(Bool.self, forKey: .labsEnabled) ?? false
+        labs = (try? values.decodeIfPresent(LabsSettings.self, forKey: .labs)) ?? LabsSettings()
     }
 
     public static func load(project: URL) throws -> Self {
