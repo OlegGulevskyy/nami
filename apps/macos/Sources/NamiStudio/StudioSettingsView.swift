@@ -22,6 +22,7 @@ public struct StudioSettingsView: View {
     @State private var skillsError: String?
     @State private var storage: StorageUsage?
     @State private var setupExpanded = false
+    @Environment(\.openWindow) private var openWindow
 
     public init(session: StudioSession, page: Page = .general) {
         self.session = session
@@ -186,6 +187,18 @@ public struct StudioSettingsView: View {
             }
         } message: { confirmation in
             Text(confirmation.message)
+        }
+        StudioSection("Labs") {
+            StudioCard {
+                StudioToggleRow(icon: "flask", title: "Labs", isOn: $session.settings.labsEnabled)
+                if session.settings.labsEnabled {
+                    StudioRow(icon: "macwindow", title: "Labs window") {
+                        Button("Open") { openWindow(id: LabsView.windowID) }
+                            .buttonStyle(.studioSecondary)
+                            .help("Open Labs (\(LabsView.shortcutLabel))")
+                    }
+                }
+            }
         }
         StudioSection("Setup") { permissions }
         StudioSection("About") {

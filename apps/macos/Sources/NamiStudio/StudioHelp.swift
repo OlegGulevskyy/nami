@@ -39,6 +39,7 @@ extension StudioView.Page {
             "Recording history keeps every recording and transcript. Extra audio copies save another WAV of each recording in the folder you choose.",
             "Storage is what Nami keeps on this Mac: downloaded models, recording history, other app data (settings, snippets, actions and debugging data) and caches.",
             "Agent skills teach coding agents to use Nami’s command-line tools. They are installed into the folder your agent reads.",
+            "Labs adds experiments in their own window, opened from the rail. Nothing is collected until you turn it on there.",
         ])
         case .shortcuts: ("Shortcuts", [
             "Press and release Option–Command twice within half a second to record, then once to finish. Turn taps off to assign your own recording shortcuts.",

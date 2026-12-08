@@ -63,6 +63,7 @@ public struct StudioView: View {
     /// into other apps in the meantime are laid out when it reopens.
     @State private var windowOpen = true
     @Environment(\.stageStill) private var snapshot
+    @Environment(\.openWindow) private var openWindow
 
     public init(session: StudioSession, page: Binding<Page>) {
         self.session = session
@@ -87,7 +88,9 @@ public struct StudioView: View {
             main(size: size)
                 .disabled(sheetOpen)
                 .accessibilityHidden(sheetOpen)
-            GhostRail(page: $page, showKeys: showKeys && !sheetOpen)
+            GhostRail(page: $page, showKeys: showKeys && !sheetOpen, labs: session.settings.labsEnabled) {
+                openWindow(id: LabsView.windowID)
+            }
                 .padding(.leading, 12)
                 .frame(maxHeight: .infinity)
                 .accessibilityHidden(sheetOpen)

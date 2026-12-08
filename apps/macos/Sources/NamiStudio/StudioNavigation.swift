@@ -17,19 +17,34 @@ enum RailStyle {
     static let escape = Color(light: 0xB0B0B0, dark: 0x444444)
 }
 
+enum RailEntry: Hashable {
+    case page(StudioView.Page), divider, labs
+}
+
 /// A slim column of icons on the window's left edge, faint until the pointer reaches it.
 struct GhostRail: View {
     @Binding var page: StudioView.Page
     let showKeys: Bool
+    var labs = false
+    var openLabs: () -> Void = {}
     @State private var hovered = false
+
+    static func entries(labs: Bool) -> [RailEntry] {
+        StudioView.Page.rail.map(RailEntry.page) + [.divider, .page(.settings)] + (labs ? [.labs] : [])
+    }
 
     var body: some View {
         VStack(spacing: 2) {
-            ForEach(StudioView.Page.rail, id: \.self) { item in
-                RailItem(item: item, showKey: showKeys) { page = item }
+            ForEach(Self.entries(labs: labs), id: \.self) { entry in
+                switch entry {
+                case .page(let item):
+                    RailItem(item: item, showKey: showKeys) { page = item }
+                case .divider:
+                    Rectangle().fill(RailStyle.divider).frame(width: 22, height: 1).padding(.vertical, 4)
+                case .labs:
+                    RailItem(symbol: "flask", title: "Labs", key: nil, tip: LabsView.shortcutLabel, showKey: showKeys, action: openLabs)
+                }
             }
-            Rectangle().fill(RailStyle.divider).frame(width: 22, height: 1).padding(.vertical, 4)
-            RailItem(item: .settings, showKey: showKeys) { page = .settings }
         }
         .padding(5)
         .background(RailStyle.background, in: RoundedRectangle(cornerRadius: 14))
@@ -41,14 +56,31 @@ struct GhostRail: View {
 }
 
 private struct RailItem: View {
-    let item: StudioView.Page
+    let symbol: String
+    let title: String
+    let key: String?
+    let tip: String?
     let showKey: Bool
     let action: () -> Void
     @State private var hovered = false
 
+    init(symbol: String, title: String, key: String?, tip: String?, showKey: Bool, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.title = title
+        self.key = key
+        self.tip = tip
+        self.showKey = showKey
+        self.action = action
+    }
+
+    init(item: StudioView.Page, showKey: Bool, action: @escaping () -> Void) {
+        self.init(symbol: item.symbol, title: item.railTitle, key: item.shortcutLabel, tip: item.shortcutLabel,
+                  showKey: showKey, action: action)
+    }
+
     var body: some View {
         Button(action: action) {
-            Image(systemName: item.symbol)
+            Image(systemName: symbol)
                 .font(.system(size: 15, weight: .regular))
                 .foregroundStyle(hovered ? StudioStyle.strong : RailStyle.icon)
                 .frame(width: 34, height: 34)
@@ -58,7 +90,7 @@ private struct RailItem: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .overlay(alignment: .leading) {
-            if let key = item.shortcutLabel {
+            if let key {
                 KeyHint(text: key)
                     .fixedSize()
                     .offset(x: 44)
@@ -70,9 +102,9 @@ private struct RailItem: View {
         }
         .overlay(alignment: .topLeading) {
             HStack(spacing: 8) {
-                Text(item.railTitle).foregroundStyle(RailStyle.tipText)
-                if let key = item.shortcutLabel {
-                    Text(key).font(.geistMono(11)).foregroundStyle(StageStyle.muted)
+                Text(title).foregroundStyle(RailStyle.tipText)
+                if let tip {
+                    Text(tip).font(.geistMono(11)).foregroundStyle(StageStyle.muted)
                 }
             }
             .font(.geist(12))
@@ -87,8 +119,8 @@ private struct RailItem: View {
             .accessibilityHidden(true)
         }
         .zIndex(hovered ? 1 : 0)
-        .accessibilityLabel(item.railTitle)
-        .help(item.shortcutLabel.map { "\(item.railTitle) (\($0))" } ?? item.railTitle)
+        .accessibilityLabel(title)
+        .help(tip.map { "\(title) (\($0))" } ?? title)
     }
 }
 

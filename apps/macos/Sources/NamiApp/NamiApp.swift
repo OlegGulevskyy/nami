@@ -47,6 +47,7 @@ struct NamiApp: App {
                                     inputVolumeControl: snapshot ? InputVolumeControl(read: { _ in 0.6 }, write: { _, _ in }) : .system,
                                     actionRunner: { step in if !snapshot { try await StudioSession.systemActionRunner(step) } },
                                     commandServices: snapshot ? .unavailable : .system(),
+                                    labsEnvironment: snapshot ? .unavailable : .system(),
                                     clipboardWriter: { snapshot || StudioSession.systemClipboardWriter($0) })
         _session = State(initialValue: session)
         session.updates = AppUpdates(disabled: args.contains("--snapshot"), isBusy: { [weak session] in
@@ -83,7 +84,15 @@ struct NamiApp: App {
                 Button("Settings…") { page = .settings }
                     .keyboardShortcut(",", modifiers: .command)
             }
+            LabsCommands(session: session)
         }
+        Window("Nami Labs", id: LabsView.windowID) {
+            LabsView(session: session)
+        }
+        .defaultSize(width: 760, height: 900)
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .commandsRemoved()
     }
 
     /// Explicit developer-only visual check. Uses a provided audio file, never the
