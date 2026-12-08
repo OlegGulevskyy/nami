@@ -7,6 +7,10 @@ struct FastDecodedAudio: Sendable {
     let text: String
     let words: [Word]
     let confidence: Float
+
+    var recognitionConfidence: RecognitionConfidence {
+        RecognitionConfidence(overall: Double(confidence), words: words.map { .init(text: $0.text, confidence: Double($0.confidence)) })
+    }
 }
 
 /// Full-context fast recognition. Parakeet's transcript is used as recognized: no keyword
@@ -38,6 +42,7 @@ struct FastDecodedAudio: Sendable {
     private var partialWorker: Task<Void, Never>?
     private var latest: (count: Int, result: FastDecodedAudio)?
     private var partialFailed = false
+    private var confidence: (id: UUID, value: RecognitionConfidence)?
     // A coalesced full-context preview every 300 ms; no unbounded decode queue.
     private let previewSamples = 4_800
 
@@ -143,6 +148,7 @@ struct FastDecodedAudio: Sendable {
                     throw error
                 }
                 try Task.checkCancellation()
+                self.confidence = (sessionID, result.recognitionConfidence)
                 let review = RecognitionReview.reason(for: result, vocabulary: vocabulary)
                 await observer?(record.responding(.init(output: result.text, seconds: start.secondsElapsed,
                     details: verifier == nil ? "Full utterance recognized" : (review.map { "Whisper verification: " + $0 } ?? "Full utterance recognized"))))
@@ -170,6 +176,10 @@ struct FastDecodedAudio: Sendable {
             if error is CancellationError { throw EngineError.cancelled }
             throw error
         }
+    }
+
+    public func recognitionConfidence(sessionID: UUID) -> RecognitionConfidence? {
+        confidence?.id == sessionID ? confidence?.value : nil
     }
 
     public func cancel(sessionID: UUID) async {

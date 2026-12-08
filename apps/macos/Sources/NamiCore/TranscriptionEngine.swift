@@ -55,9 +55,11 @@ public protocol TranscriptionEngine: AnyObject {
     func append(_ chunk: AudioChunk, sessionID: UUID) async throws
     func finish(sessionID: UUID) async throws -> String
     func cancel(sessionID: UUID) async
+    func recognitionConfidence(sessionID: UUID) -> RecognitionConfidence?
 }
 
 public extension TranscriptionEngine {
+    func recognitionConfidence(sessionID: UUID) -> RecognitionConfidence? { nil }
     func setPromptObserver(_ observer: ModelPromptObserver?) async {}
     func startLive(sessionID: UUID, language: String?, vocabulary: String, onPartial: (@Sendable (String) -> Void)?) async throws {
         try await start(sessionID: sessionID, language: language, vocabulary: vocabulary, onPartial: onPartial)
