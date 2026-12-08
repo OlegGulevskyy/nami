@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Nami</title>
         <item>
-            <title>1.4.3</title>
-            <pubDate>Mon, 07 Dec 2026 15:24:34 +0100</pubDate>
-            <sparkle:version>31</sparkle:version>
-            <sparkle:shortVersionString>1.4.3</sparkle:shortVersionString>
+            <title>1.4.4</title>
+            <pubDate>Tue, 08 Dec 2026 15:34:33 +0100</pubDate>
+            <sparkle:version>32</sparkle:version>
+            <sparkle:shortVersionString>1.4.4</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/OlegGulevskyy/nami/releases/download/v1.4.3/Nami-1.4.3-macOS-arm64.zip" length="24467931" type="application/octet-stream" sparkle:edSignature="34boIHo64BwG8nqnqiUCLWAcNQ4c0vjLbuJNeQ6lAdlgZsMJRHjZU+GO2GKPVIHxlHmWL1p/RmlZnHgaoIL1BA=="></enclosure>
+            <enclosure url="https://github.com/OlegGulevskyy/nami/releases/download/v1.4.4/Nami-1.4.4-macOS-arm64.zip" length="24472902" type="application/octet-stream" sparkle:edSignature="+wzRXEEr6/gnVanIJBLLUthSQDwBHumxWk8IFZ8N5xi6tT7F+aakprZkEL+dj4dJPCWQUnOv9LyzmGmBNUeVDg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: JJd1Z7vxpmycKxDBtevtXbzS1FSZeh/MlAPwchlQYyoWoynH9TWvPchMprIacrfQYZFV8Ez8aeMjrfLwaPVGBg==
+edSignature: mKC+QilGTqCyOHJJ63yi+YwECTel0AiZlYMp/64Ao6/f5UB8CBPpvCB9KraWV7BAZOZa9j3JeTilHQtPBkqxCA==
 length: 1127
 -->
