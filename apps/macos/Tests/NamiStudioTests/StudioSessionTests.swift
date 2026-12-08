@@ -304,8 +304,8 @@ private func projectDirectory() throws -> URL {
         try await waitUntil { !session.phase.busy }
         #expect(session.phase == .idle)
     }
-    #expect(copies == Array(repeating: "Bonjour, Nami.", count: 3))
-    #expect(pasted == copies)
+    #expect(copies.isEmpty)
+    #expect(pasted == Array(repeating: "Bonjour, Nami.", count: 3))
     #expect(builds == ["whisper-large-v3-turbo:initial-key", "whisper-large-v3:initial-key", "whisper-large-v3:replacement-key"])
     #expect(session.runs.allSatisfy { $0.engine == "cloud-groq" && $0.outcome == .completed })
     #expect(Set(session.runs.map(\.model)) == ["Groq · whisper-large-v3-turbo", "Groq · whisper-large-v3"])
@@ -367,7 +367,7 @@ private func projectDirectory() throws -> URL {
     #expect(pending?.rawTranscript == engine.transcript)
     processor.release()
     try await waitUntil { !session.phase.busy }
-    #expect(copies == [processor.output] && pastes == 1)
+    #expect(copies.isEmpty && pastes == 1)
     // Only cleaned text is pasted, and the indicator no longer claims cleanup is running.
     #expect(pasted == [processor.output])
     #expect(indicatorAtPaste?.cleaning == false && indicatorAtPaste?.pasting == true)
@@ -385,7 +385,7 @@ private func projectDirectory() throws -> URL {
     let settings = try StudioSettings.load(project: project)
     #expect(settings.cleanupEnabled && settings.cleanupEngine == .qwen && settings.cleanupTimeoutSeconds == 5)
     #expect(session.copyOriginalTranscript(run))
-    #expect(copies == [processor.output, engine.transcript] && pastes == 1)
+    #expect(copies == [engine.transcript] && pastes == 1)
 }
 
 @Test @MainActor func liveCleanupDisabledByDefaultAndLegacyHistoryStillLoads() async throws {
@@ -420,9 +420,9 @@ private func projectDirectory() throws -> URL {
         let processor = TestCleanupProcessor(#"{"before":"Dictation","after":"Edited"}"#)
         processor.blocked = timedOut
         defer { processor.release() }
-        var copies: [String] = [], pastes = 0
+        var copies: [String] = [], pasted: [String] = []
         let session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"),
-            permissions: allowedPermissions(), pastePreparer: { { _, _ in pastes += 1; return .sent } },
+            permissions: allowedPermissions(), pastePreparer: { { text, _ in pasted.append(text); return .sent } },
             engineBuilder: { _ in engine }, cleanupProcessors: [.qwen: processor], captureBuilder: { _ in capture },
             clipboardWriter: { copies.append($0); return true })
         session.settings.cleanupEngine = .qwen
@@ -435,11 +435,11 @@ private func projectDirectory() throws -> URL {
         try await waitUntil { session.capturedSeconds >= 0.1 }
         session.stopRecording()
         try await waitUntil { !session.phase.busy }
-        #expect(copies == [engine.transcript] && pastes == 1)
+        #expect(copies.isEmpty && pasted == [engine.transcript])
         #expect(session.runs.first?.cleanupResult?.outcome == (timedOut ? .timedOut : .invalidOutput))
         processor.release()
         try await Task.sleep(for: .milliseconds(30))
-        #expect(copies == [engine.transcript] && pastes == 1)
+        #expect(copies.isEmpty && pasted == [engine.transcript])
     }
 }
 
@@ -472,9 +472,9 @@ private func projectDirectory() throws -> URL {
     try await waitUntil { session.capturedSeconds >= 0.1 }
     session.stopRecording()
     try await waitUntil { !session.phase.busy }
-    #expect(inserted == [engine.transcript] && pastes == 0 && copies == [engine.transcript])
+    #expect(inserted == [engine.transcript] && pastes == 0 && copies.isEmpty)
     #expect(session.pinnedDestination == nil)
-    #expect(session.status == TranscriptInsertResult.inserted.status(app: "T3 Code", copied: true))
+    #expect(session.status == TranscriptInsertResult.inserted.status(app: "T3 Code", copied: false))
     // The pin is used once; the next recording pastes where it started.
     try await record()
     #expect(inserted.count == 1 && pastes == 1)
@@ -483,13 +483,35 @@ private func projectDirectory() throws -> URL {
     session.togglePinnedDestination()
     try await waitUntil { session.pinnedDestination != nil }
     try await record()
-    #expect(inserted.count == 2 && copies.count == 2 && pastes == 1)
+    #expect(inserted.count == 2 && copies.isEmpty && pastes == 1)
     session.togglePinnedDestination()
     try await waitUntil { session.pinnedDestination != nil }
     session.togglePinnedDestination()
     #expect(session.pinnedDestination == nil && session.pinNotice == "Unpinned T3 Code.")
     try await record()
     #expect(inserted.count == 2 && pins == 3)
+}
+
+@Test(arguments: [false, true]) @MainActor func pinnedFieldThatRejectsTextFallsBackToCopying(copyWhenFinished: Bool) async throws {
+    let project = try projectDirectory(); defer { try? FileManager.default.removeItem(at: project) }
+    let engine = TestEngine(), capture = TestCapture()
+    var copies: [String] = []
+    let session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"),
+        permissions: allowedPermissions(), pastePreparer: { { _, _ in Issue.record("A pinned take must not paste"); return .sent } },
+        destinationPinner: { .pinned(.init(appName: "T3 Code") { _ in .rejected }) },
+        engineBuilder: { _ in engine }, captureBuilder: { _ in capture },
+        clipboardWriter: { copies.append($0); return true })
+    session.settings.copyWhenFinished = copyWhenFinished
+    session.togglePinnedDestination()
+    try await waitUntil { session.pinnedDestination != nil }
+    session.startRecording()
+    try await waitUntil { session.phase == .recording }
+    capture.emit(seconds: 0.1)
+    try await waitUntil { session.capturedSeconds >= 0.1 }
+    session.stopRecording()
+    try await waitUntil { !session.phase.busy }
+    #expect(copies == (copyWhenFinished ? [engine.transcript] : []))
+    #expect(session.status == TranscriptInsertResult.rejected.status(app: "T3 Code", copied: copyWhenFinished))
 }
 
 @Test @MainActor func cancellingLiveCleanupKeepsRawHistoryAndNeverPastesLateOutput() async throws {
@@ -969,7 +991,7 @@ private func projectDirectory() throws -> URL {
     let session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"), permissions: allowedPermissions(), pastePreparer: { { text, preservingClipboard in
         #expect(text == engine.transcript && preservingClipboard)
         pasted = true
-        return .sent
+        return .targetChanged
     } }, engineBuilder: { _ in engine }, captureBuilder: { _ in capture },
                                 clipboardWriter: { _ in canWrite })
     session.startRecording()
@@ -1049,14 +1071,14 @@ private func projectDirectory() throws -> URL {
     #expect(try StudioSettings.load(project: project).pasteWhenFinished)
 }
 
-@Test @MainActor func stopsCopyThenPasteExactlyOnce() async throws {
+@Test @MainActor func stopsAndPastesExactlyOnceKeepingTheClipboard() async throws {
     let project = try projectDirectory(); defer { try? FileManager.default.removeItem(at: project) }
     let engine = TestEngine(), capture = TestCapture()
     var events: [String] = []
     let session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"), permissions: allowedPermissions(), pastePreparer: {
         events.append("capture focus")
         return { text, preservingClipboard in
-            #expect(text == engine.transcript && !preservingClipboard)
+            #expect(text == engine.transcript && preservingClipboard)
             events.append("paste")
             return .sent
         }
@@ -1073,10 +1095,10 @@ private func projectDirectory() throws -> URL {
     session.stopRecording()
     session.stopRecording() // Duplicate stops must not schedule a second paste.
     try await waitUntil { !session.phase.busy }
-    #expect(events == ["capture focus", "copy", "paste"])
-    #expect(session.status == TranscriptPasteResult.sent.status(copied: true))
+    #expect(events == ["capture focus", "paste"])
+    #expect(session.status == TranscriptPasteResult.sent.status(copied: false))
     #expect(session.copyTranscript())
-    #expect(events == ["capture focus", "copy", "paste", "copy"])
+    #expect(events == ["capture focus", "paste", "copy"])
 }
 
 @Test(arguments: [false, true]) @MainActor func transientPasteOverrideRespectsCopySettingAndResetsOnReload(copyWhenFinished: Bool) async throws {
@@ -1762,7 +1784,7 @@ private func projectDirectory() throws -> URL {
 
     try await record("Free env snippet for Excel add-in and Users API.")
     let expanded = "Hey @gptqa, is there a free environment to deploy Excel add-in, Users API"
-    #expect(pasted == [expanded] && copies == [expanded])
+    #expect(pasted == [expanded] && copies.isEmpty)
     #expect(processor.requests.isEmpty)
     #expect(session.status.hasSuffix("Used snippet “Free environment”."))
     let run = try #require(try RecordingHistoryStore(directory: session.historyDirectory).load().runs.first)

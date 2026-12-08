@@ -1236,23 +1236,17 @@ public final class StudioSession {
         let fallback = "Couldn't insert here. Copied; paste it with ⌘V."
         if let destination = pinnedDestination {
             pinnedDestination = nil
-            let copied = settings.copyWhenFinished && copyToClipboard(text)
             let result = await destination.insert(text)
+            let copied = result != .inserted && copyToClipboard(text)
             status = result.status(app: destination.appName, copied: copied)
-            if result != .inserted {
-                if !copied { _ = copyToClipboard(text) }
-                translation.showNotice(fallback)
-            }
+            if result != .inserted { translation.showNotice(fallback) }
             return
         }
         let paste = pastePreparer()
-        let copied = settings.copyWhenFinished && copyToClipboard(text)
-        let result = await paste(text, !copied)
+        let result = await paste(text, true)
+        let copied = !result.pasted && copyToClipboard(text)
         status = result.status(copied: copied)
-        if result != .sent {
-            if !copied { _ = copyToClipboard(text) }
-            translation.showNotice(fallback)
-        }
+        if !result.pasted { translation.showNotice(fallback) }
     }
 
     private func recordTranslation(_ text: String, original: String, target: String, runID: UUID?) {
@@ -1345,20 +1339,22 @@ public final class StudioSession {
         } else if allowsPin, let destination = pinnedDestination {
             // A pin is an explicit request, so it applies even with automatic paste off.
             pinnedDestination = nil
-            let copied = options.copyWhenFinished && copyToClipboard(text)
             isPasting = true
-            status = await destination.insert(text).status(app: destination.appName, copied: copied)
+            let result = await destination.insert(text)
+            let copied = result != .inserted && options.copyWhenFinished && copyToClipboard(text)
+            status = result.status(app: destination.appName, copied: copied)
         } else {
             // Pasting replaces the selection, which may be a highlight in the same field.
             let keepsHighlight = paste != nil && quoting != nil ? await highlightStillSelected(highlights) : false
-            let copied = (options.copyWhenFinished || keepsHighlight) && copyToClipboard(text)
             if keepsHighlight {
-                status = copied ? "Transcript copied. Paste skipped so your highlighted text isn’t replaced."
+                status = copyToClipboard(text) ? "Transcript copied. Paste skipped so your highlighted text isn’t replaced."
                     : "Paste skipped so your highlighted text isn’t replaced. Copy it from your history."
             } else if let paste {
                 isPasting = true
-                status = await paste(text, !copied).status(copied: copied)
-            } else if copied {
+                let result = await paste(text, true)
+                let copied = !result.pasted && options.copyWhenFinished && copyToClipboard(text)
+                status = result.status(copied: copied)
+            } else if options.copyWhenFinished && copyToClipboard(text) {
                 status = "Transcript copied. Paste it wherever you need it."
             } else {
                 status = "Your transcript is ready. Copy it whenever you need it."

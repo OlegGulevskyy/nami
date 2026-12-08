@@ -265,7 +265,7 @@ private struct RejectingCleanup: TextProcessor {
     session.insertTranslation()
     try await eventually { !harness.pasted.isEmpty }
     #expect(harness.pasted == ["Coucou maman ! On arrive demain 😊"])
-    #expect(harness.copied == ["Coucou maman ! On arrive demain 😊"])
+    #expect(harness.copied.isEmpty)
     #expect(!session.translation.isOpen && session.translation.notice == nil)
     run = try harness.storedRun()
     #expect(run.transcript == "Coucou maman ! On arrive demain 😊" && run.rawTranscript == "мам привет мы завтра приедем")
