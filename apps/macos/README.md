@@ -247,6 +247,46 @@ inserted or copied (or the first one), marked **Translated**, with what you said
 **Show original**. Spoken instructions are not saved as recordings. Logs record the kind
 of request, the language, the model and the time, never the words.
 
+## Labs
+
+Labs holds experiments that are off until you ask for them. Turn on **Settings →
+General → Labs**; a flask then appears in the rail under Settings, and **Window → Labs**
+(**⌥⌘L**) opens the Labs window. With Labs off, Nami looks and behaves as before and
+collects nothing.
+
+The first experiment collects training data to fine-tune Parakeet on your voices.
+Turn on **Collect training data** and choose who is speaking (**Speaker**: Oleg,
+Delphine, or **Add name…**). Each dictation then keeps:
+
+- the audio, as 16 kHz mono WAV;
+- Parakeet's raw transcript, before text cleanup;
+- the speaker, the language (detected from the words when the language is Auto) and
+  the app you dictated into.
+
+Clips stay on this Mac in `~/Library/Application Support/Nami/Labs/Clips` and are
+never uploaded. Translations, spoken commands and retries are not collected; snippets
+are kept but not observed. Password managers and password fields are skipped.
+
+**Auto-observe corrections** reads the text field again through Accessibility when you
+leave it, send the message or after a minute. Nami finds the text it pasted and
+compares it with what is there now:
+
+- No change: the raw transcript is the label.
+- A small fix (up to a quarter of the words): the fix becomes the label, written back
+  in the raw transcript's form (no cleanup punctuation or capitals).
+- A bigger change: the clip waits in **Fix these** with your version as a suggestion.
+- A rewrite, a field that can't be read, or text that moved away: the raw transcript is
+  kept, marked `auto`.
+
+**Fix these** also lists clips where Parakeet was unsure of a word, and a random 5% for
+spot checks. Listen (**⌘L**), correct the text to exactly what was said, then
+**Accept** (**⌘Return**) or **Discard** (**⌘D**); **⌘[** and **⌘]** move between clips.
+
+**Export…** writes a dataset folder (`nami-dataset-<date>`) with `audio/<id>.wav` and a
+NeMo `manifest.jsonl`, one line per clip with `audio_filepath`, `duration`, `text`,
+`speaker`, `language` and `source` (`auto` or `reviewed`). Clips still waiting in Fix
+these are left out. **Delete all…** removes every clip.
+
 ## Open the recording studio
 
 Build and open the app from this directory:
