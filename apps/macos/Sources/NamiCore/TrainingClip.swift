@@ -121,6 +121,19 @@ public struct TrainingClip: Codable, Identifiable, Equatable, Sendable {
 public struct TrainingShare: Equatable, Sendable {
     public let name: String
     public let seconds: Double
+
+    public init(name: String, seconds: Double) {
+        self.name = name
+        self.seconds = seconds
+    }
+
+    public static func sorted(_ shares: [TrainingShare]) -> [TrainingShare] {
+        shares.sorted { $0.seconds == $1.seconds ? $0.name < $1.name : $0.seconds > $1.seconds }
+    }
+
+    public static func line(_ shares: [TrainingShare], uppercased: Bool = false) -> String {
+        shares.map { "\(uppercased ? $0.name.uppercased() : $0.name) \(TrainingDuration.text($0.seconds))" }.joined(separator: " · ")
+    }
 }
 
 public struct TrainingSummary: Equatable, Sendable {
@@ -134,9 +147,8 @@ public struct TrainingSummary: Equatable, Sendable {
 
     public init(_ clips: [TrainingClip]) {
         func shares(_ key: (TrainingClip) -> String) -> [TrainingShare] {
-            Dictionary(grouping: clips, by: key)
-                .map { TrainingShare(name: $0.key, seconds: $0.value.reduce(0) { $0 + $1.duration }) }
-                .sorted { $0.seconds == $1.seconds ? $0.name < $1.name : $0.seconds > $1.seconds }
+            TrainingShare.sorted(Dictionary(grouping: clips, by: key)
+                .map { TrainingShare(name: $0.key, seconds: $0.value.reduce(0) { $0 + $1.duration }) })
         }
         seconds = clips.reduce(0) { $0 + $1.duration }
         self.clips = clips.count
@@ -148,13 +160,9 @@ public struct TrainingSummary: Equatable, Sendable {
         waiting = clips.filter(\.needsReview).count
     }
 
-    public var speakerLine: String {
-        speakers.map { "\($0.name) \(TrainingDuration.text($0.seconds))" }.joined(separator: " · ")
-    }
+    public var speakerLine: String { TrainingShare.line(speakers) }
 
-    public var languageLine: String {
-        languages.map { "\($0.name.uppercased()) \(TrainingDuration.text($0.seconds))" }.joined(separator: " · ")
-    }
+    public var languageLine: String { TrainingShare.line(languages, uppercased: true) }
 }
 
 public enum TrainingDuration {
