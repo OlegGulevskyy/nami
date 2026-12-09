@@ -18,7 +18,7 @@ enum RailStyle {
 }
 
 enum RailEntry: Hashable {
-    case page(StudioView.Page), divider, labs
+    case page(StudioView.Page), divider(above: StudioView.Page)
 }
 
 /// A slim column of icons on the window's left edge, faint until the pointer reaches it.
@@ -26,11 +26,11 @@ struct GhostRail: View {
     @Binding var page: StudioView.Page
     let showKeys: Bool
     var labs = false
-    var openLabs: () -> Void = {}
     @State private var hovered = false
 
     static func entries(labs: Bool) -> [RailEntry] {
-        StudioView.Page.rail.map(RailEntry.page) + [.divider, .page(.settings)] + (labs ? [.labs] : [])
+        StudioView.Page.rail.map(RailEntry.page) + [.divider(above: .settings), .page(.settings)]
+            + (labs ? [.divider(above: .labs), .page(.labs)] : [])
     }
 
     var body: some View {
@@ -41,8 +41,6 @@ struct GhostRail: View {
                     RailItem(item: item, showKey: showKeys) { page = item }
                 case .divider:
                     Rectangle().fill(RailStyle.divider).frame(width: 22, height: 1).padding(.vertical, 4)
-                case .labs:
-                    RailItem(symbol: "flask", title: "Labs", key: nil, tip: LabsView.shortcutLabel, showKey: showKeys, action: openLabs)
                 }
             }
         }
@@ -128,6 +126,7 @@ private struct RailItem: View {
 struct SettingsSheet<Content: View>: View {
     @Binding var page: StudioView.Page
     let showKeys: Bool
+    var labs = false
     @ViewBuilder var content: Content
 
     private var open: Bool { page != .dictate }
@@ -135,7 +134,10 @@ struct SettingsSheet<Content: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(StudioView.Page.sheetSections, id: \.self) { item in
+                ForEach(StudioView.Page.sheetSections(labs: labs), id: \.self) { item in
+                    if item == .labs {
+                        Rectangle().fill(StageStyle.line).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 6)
+                    }
                     SheetSectionItem(item: item, selected: page == item, showKey: showKeys) { page = item }
                 }
                 Spacer(minLength: 0)
@@ -242,11 +244,12 @@ private struct SheetCloseButton: View {
 }
 
 /// Keys the whole window answers, whatever has focus: Space records, Esc backs out of a text
-/// field and then the Settings sheet, ⌘1–⌘6 open the sheet's sections, and holding ⌘ alone shows
+/// field and then the Settings sheet, ⌘1–⌘7 open the sheet's sections, and holding ⌘ alone shows
 /// their numbers. A shortcut recorder that is listening gets every key instead.
 struct StudioKeys: NSViewRepresentable {
     let spaceRecords: Bool
     let sheetOpen: Bool
+    var labs = false
     let record: () -> Void
     let escape: () -> Void
     let open: (StudioView.Page) -> Void
@@ -257,6 +260,7 @@ struct StudioKeys: NSViewRepresentable {
     func updateNSView(_ view: MonitorView, context: Context) {
         view.spaceRecords = spaceRecords
         view.sheetOpen = sheetOpen
+        view.labs = labs
         view.record = record
         view.escape = escape
         view.open = open
@@ -268,6 +272,7 @@ struct StudioKeys: NSViewRepresentable {
     final class MonitorView: NSView {
         var spaceRecords = false
         var sheetOpen = false
+        var labs = false
         var record: () -> Void = {}
         var escape: () -> Void = {}
         var open: (StudioView.Page) -> Void = { _ in }
@@ -302,7 +307,7 @@ struct StudioKeys: NSViewRepresentable {
             }
             let editing = (window.firstResponder as? NSText)?.isEditable ?? false
             if flags == .command, let number = Self.numberKeys[event.keyCode] {
-                guard let section = StudioView.Page.section(forShortcut: number) else { return event }
+                guard let section = StudioView.Page.section(forShortcut: number, labs: labs) else { return event }
                 open(section)
                 return nil
             }

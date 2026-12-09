@@ -9,7 +9,7 @@ import Testing
     @Test func railAndSheetReachEveryPage() {
         #expect(Page.rail == [.model, .vocabulary, .snippets, .actions])
         #expect(Page.sheetSections == [.settings, .model, .vocabulary, .snippets, .actions, .shortcuts])
-        #expect(Set(Page.sheetSections + [.dictate]) == Set(Page.allCases))
+        #expect(Set(Page.sheetSections(labs: true) + [.dictate]) == Set(Page.allCases))
         #expect(Page.settings.railTitle == "General")
         #expect(Page.shortcuts.railTitle == "Shortcuts")
         #expect(Page.model.railTitle == "Models")
@@ -26,7 +26,7 @@ import Testing
         #expect(Page.settings.shortcutLabel == "⌘1" && Page.shortcuts.shortcutLabel == "⌘6")
         #expect(Page.dictate.shortcutLabel == nil)
         for item in Page.rail + [.settings] {
-            #expect(item.shortcutNumber.flatMap(Page.section(forShortcut:)) == item)
+            #expect(item.shortcutNumber.flatMap { Page.section(forShortcut: $0) } == item)
         }
     }
 

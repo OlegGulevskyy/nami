@@ -39,7 +39,7 @@ extension StudioView.Page {
             "Recording history keeps every recording and transcript. Extra audio copies save another WAV of each recording in the folder you choose.",
             "Storage is what Nami keeps on this Mac: downloaded models, recording history, other app data (settings, snippets, actions and debugging data) and caches.",
             "Agent skills teach coding agents to use Nami’s command-line tools. They are installed into the folder your agent reads.",
-            "Labs adds experiments in their own window, opened from the rail. Nothing is collected until you turn it on there.",
+            "Labs adds a page for experiments, below Settings in the rail. Nothing is collected until you turn it on there.",
         ])
         case .shortcuts: ("Shortcuts", [
             "Press and release Option–Command twice within half a second to record, then once to finish. Turn taps off to assign your own recording shortcuts.",
@@ -48,6 +48,14 @@ extension StudioView.Page {
             "“New task in nami: … I’ll add screenshots” opens a draft instead of sending it.",
             "With Translate on, a translation panel opens instead of pasting: ↩ inserts, ⌘C copies, Esc closes. Record again to say how to change it.",
             "Click a shortcut to change its keys. Search, recording, and import shortcuts apply on the Dictate page.",
+        ])
+        case .labs: ("Labs", [
+            "Labs collects your own dictations to fine-tune speech recognition on your voice. Nothing is collected until you turn on Collect training data.",
+            "Each dictation keeps its audio (16 kHz mono) and Parakeet’s raw transcript, before cleanup, on this Mac.",
+            "Sync to Ember sends the clips to your Ember server over Tailscale, so both Macs pool into one dataset. The totals then count every Mac. Clips wait on this Mac while Ember can’t be reached.",
+            "Auto-observe reads the text field again when you leave it, or after a minute, through Accessibility. Small fixes become the transcript; bigger ones wait in Fix these. Password fields are never read.",
+            "Fix these: listen (⌘L), correct the text to exactly what was said, then accept (⌘Return) or discard (⌘D). ⌘[ and ⌘] move between clips.",
+            "Export writes WAV files and a NeMo manifest, manifest.jsonl, to a folder you choose. Delete all also removes the clips this Mac sent to Ember.",
         ])
         }
     }

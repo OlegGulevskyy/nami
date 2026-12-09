@@ -155,10 +155,19 @@ private func environment(_ field: FocusedField, limit: Duration = .seconds(5), s
     #expect(!saved.labsEnabled && saved.labs.speaker == "Delphine" && saved.language == "fr")
 }
 
-@Test @MainActor func railShowsLabsOnlyWhileLabsIsOn() {
-    let pages = StudioView.Page.rail.map(RailEntry.page)
-    #expect(GhostRail.entries(labs: false) == pages + [.divider, .page(.settings)])
-    #expect(GhostRail.entries(labs: true) == pages + [.divider, .page(.settings), .labs])
+@Test @MainActor func labsIsAPageOfTheMainWindowOnlyWhileLabsIsOn() {
+    typealias Page = StudioView.Page
+    let pages = Page.rail.map(RailEntry.page)
+    #expect(GhostRail.entries(labs: false) == pages + [.divider(above: .settings), .page(.settings)])
+    #expect(GhostRail.entries(labs: true)
+        == pages + [.divider(above: .settings), .page(.settings), .divider(above: .labs), .page(.labs)])
+    #expect(Page.sheetSections(labs: false) == Page.sheetSections)
+    #expect(Page.sheetSections(labs: true) == Page.sheetSections + [.labs])
+    #expect(Page.labs.railTitle == "Labs" && Page.labs.settingsPage == nil && Page.labs.help?.title == "Labs")
+    #expect(Page.labs.shortcutLabel == "⌘7")
+    #expect(Page.section(forShortcut: 7, labs: true) == .labs && Page.section(forShortcut: 7, labs: false) == nil)
+    #expect(Page.section(forShortcut: 8, labs: true) == nil)
+    #expect((1...6).map { Page.section(forShortcut: $0, labs: true) } == Page.sheetSections)
 }
 
 @Test @MainActor func labsOffCollectsNothing() async throws {

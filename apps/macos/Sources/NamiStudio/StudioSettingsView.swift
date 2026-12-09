@@ -22,7 +22,6 @@ public struct StudioSettingsView: View {
     @State private var skillsError: String?
     @State private var storage: StorageUsage?
     @State private var setupExpanded = false
-    @Environment(\.openWindow) private var openWindow
 
     public init(session: StudioSession, page: Page = .general) {
         self.session = session
@@ -191,13 +190,6 @@ public struct StudioSettingsView: View {
         StudioSection("Labs") {
             StudioCard {
                 StudioToggleRow(icon: "flask", title: "Labs", isOn: $session.settings.labsEnabled)
-                if session.settings.labsEnabled {
-                    StudioRow(icon: "macwindow", title: "Labs window") {
-                        Button("Open") { openWindow(id: LabsView.windowID) }
-                            .buttonStyle(.studioSecondary)
-                            .help("Open Labs (\(LabsView.shortcutLabel))")
-                    }
-                }
             }
         }
         StudioSection("Setup") { permissions }
@@ -369,7 +361,7 @@ public struct StudioSettingsView: View {
         }
         StudioSection("In Nami") {
             StudioCard {
-                ForEach(StudioView.Page.sheetSections, id: \.self) { section in
+                ForEach(StudioView.Page.sheetSections(labs: session.settings.labsEnabled), id: \.self) { section in
                     StudioRow(title: "Show \(section.railTitle)") { StudioKeycap(text: section.shortcutLabel ?? "") }
                 }
                 StudioRow(title: "Show these numbers") { StudioKeycap(text: "Hold ⌘") }

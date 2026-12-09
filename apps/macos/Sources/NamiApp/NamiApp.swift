@@ -66,7 +66,7 @@ struct NamiApp: App {
     }
 
     var body: some Scene {
-        Window("Nami", id: "studio") {
+        Window("Nami", id: StudioView.windowID) {
             StudioView(session: session, page: $page)
                 // Dictation belongs to the app and keeps running without a window.
                 .onDisappear { session.stopPlayback() }
@@ -85,15 +85,8 @@ struct NamiApp: App {
                 Button("Settings…") { page = .settings }
                     .keyboardShortcut(",", modifiers: .command)
             }
-            LabsCommands(session: session)
+            LabsCommands(session: session, page: $page)
         }
-        Window("Nami Labs", id: LabsView.windowID) {
-            LabsView(session: session)
-        }
-        .defaultSize(width: 760, height: 900)
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentMinSize)
-        .commandsRemoved()
     }
 
     /// Explicit developer-only visual check. Uses a provided audio file, never the

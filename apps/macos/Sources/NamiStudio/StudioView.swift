@@ -5,11 +5,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 public struct StudioView: View {
+    public static let windowID = "studio"
     @Bindable var session: StudioSession
     /// `dictate` is the main screen; every other page is a section of the Settings sheet over it.
     public enum Page: String, CaseIterable, Sendable {
         case dictate = "Dictate", model = "Models", vocabulary = "Vocabulary", snippets = "Snippets", actions = "Actions"
-        case settings = "Settings", shortcuts = "Shortcuts"
+        case settings = "Settings", shortcuts = "Shortcuts", labs = "Labs"
 
         var symbol: String {
             switch self {
@@ -20,6 +21,7 @@ public struct StudioView: View {
             case .actions: "bolt"
             case .settings: "gearshape"
             case .shortcuts: "keyboard"
+            case .labs: "flask"
             }
         }
 
@@ -28,18 +30,21 @@ public struct StudioView: View {
         /// Listed down the left of the Settings sheet, ⌘1 to ⌘6 from the top.
         static let sheetSections: [Page] = [.settings, .model, .vocabulary, .snippets, .actions, .shortcuts]
 
-        var shortcutNumber: Int? { Page.sheetSections.firstIndex(of: self).map { $0 + 1 } }
+        static func sheetSections(labs: Bool) -> [Page] { sheetSections + (labs ? [.labs] : []) }
+
+        var shortcutNumber: Int? { Page.sheetSections(labs: true).firstIndex(of: self).map { $0 + 1 } }
         var shortcutLabel: String? { shortcutNumber.map { "⌘\($0)" } }
 
-        static func section(forShortcut number: Int) -> Page? {
-            sheetSections.indices.contains(number - 1) ? sheetSections[number - 1] : nil
+        static func section(forShortcut number: Int, labs: Bool = false) -> Page? {
+            let sections = sheetSections(labs: labs)
+            return sections.indices.contains(number - 1) ? sections[number - 1] : nil
         }
 
         var railTitle: String { settingsPage?.rawValue ?? rawValue }
 
         var settingsPage: StudioSettingsView.Page? {
             switch self {
-            case .dictate, .model, .vocabulary, .snippets, .actions: nil
+            case .dictate, .model, .vocabulary, .snippets, .actions, .labs: nil
             case .settings: .general
             case .shortcuts: .shortcuts
             }
@@ -63,7 +68,6 @@ public struct StudioView: View {
     /// into other apps in the meantime are laid out when it reopens.
     @State private var windowOpen = true
     @Environment(\.stageStill) private var snapshot
-    @Environment(\.openWindow) private var openWindow
 
     public init(session: StudioSession, page: Binding<Page>) {
         self.session = session
@@ -82,24 +86,23 @@ public struct StudioView: View {
     }
 
     private var sheetOpen: Bool { page != .dictate }
+    private var labs: Bool { session.settings.labsEnabled }
 
     private func studio(size: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
             main(size: size)
                 .disabled(sheetOpen)
                 .accessibilityHidden(sheetOpen)
-            GhostRail(page: $page, showKeys: showKeys && !sheetOpen, labs: session.settings.labsEnabled) {
-                openWindow(id: LabsView.windowID)
-            }
+            GhostRail(page: $page, showKeys: showKeys && !sheetOpen, labs: labs)
                 .padding(.leading, 12)
                 .frame(maxHeight: .infinity)
                 .accessibilityHidden(sheetOpen)
-            SettingsSheet(page: $page, showKeys: showKeys && sheetOpen) { sheetPages }
+            SettingsSheet(page: $page, showKeys: showKeys && sheetOpen, labs: labs) { sheetPages }
                 .allowsHitTesting(sheetOpen)
                 .accessibilityHidden(!sheetOpen)
                 .zIndex(2)
             StudioKeys(spaceRecords: !sheetOpen && !session.permissions.needsSetup && stage.menu == nil,
-                       sheetOpen: sheetOpen, record: session.toggleRecording, escape: escape,
+                       sheetOpen: sheetOpen, labs: labs, record: session.toggleRecording, escape: escape,
                        open: { page = $0 }, commandHeld: { commandHeld = $0 })
                 .frame(width: 0, height: 0)
         }
@@ -107,12 +110,13 @@ public struct StudioView: View {
         .font(.geist(14)).foregroundStyle(StudioStyle.ink)
         .background(StudioStyle.paper).tint(StudioStyle.accent)
         .onChange(of: page, initial: true) { builtPages.insert(page) }
+        .onChange(of: labs) { if !labs && page == .labs { page = .settings } }
         // A hidden page must not keep typing focus.
         .onChange(of: page) { NSApp.keyWindow?.makeFirstResponder(nil) }
         .onChange(of: session.runs.first?.id) { old, new in landed(old: old, new: new) }
         .task {
             // Build the sheet's pages one at a time while idle, so even a first visit is instant.
-            for item in Page.sheetSections {
+            for item in Page.sheetSections(labs: labs) {
                 do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
                 builtPages.insert(item)
             }
@@ -156,7 +160,7 @@ public struct StudioView: View {
     /// not rebuild and re-measure a whole page each time.
     private var sheetPages: some View {
         ZStack {
-            ForEach(Page.sheetSections.filter { $0 == page || builtPages.contains($0) }, id: \.self) { item in
+            ForEach(Page.sheetSections(labs: labs).filter { $0 == page || builtPages.contains($0) }, id: \.self) { item in
                 let visible = item == page
                 pageContent(item)
                     .opacity(visible ? 1 : 0)
@@ -177,6 +181,7 @@ public struct StudioView: View {
         case .snippets: SnippetsView(session: session)
         case .actions: ActionsView(session: session)
         case .settings, .shortcuts: StudioSettingsView(session: session, page: item.settingsPage ?? .general)
+        case .labs: LabsView(session: session)
         case .dictate: EmptyView()
         }
     }

@@ -4,37 +4,31 @@ import SwiftUI
 
 public struct LabsCommands: Commands {
     let session: StudioSession
+    @Binding var page: StudioView.Page
     @Environment(\.openWindow) private var openWindow
 
-    public init(session: StudioSession) {
+    public init(session: StudioSession, page: Binding<StudioView.Page>) {
         self.session = session
+        _page = page
     }
 
     public var body: some Commands {
         CommandGroup(before: .windowList) {
             if session.settings.labsEnabled {
-                Button("Labs") { openWindow(id: LabsView.windowID) }
-                    .keyboardShortcut("l", modifiers: [.command, .option])
+                Button("Labs") {
+                    page = .labs
+                    openWindow(id: StudioView.windowID)
+                }
+                .keyboardShortcut("l", modifiers: [.command, .option])
                 Divider()
             }
         }
     }
 }
 
-public struct LabsView: View {
-    public static let windowID = "labs"
-    static let shortcutLabel = "⌥⌘L"
-    static let help = (title: "Labs", lines: [
-        "Labs collects your own dictations to fine-tune speech recognition on your voice. Nothing is collected until you turn on Collect training data.",
-        "Each dictation keeps its audio (16 kHz mono) and Parakeet’s raw transcript, before cleanup, on this Mac.",
-        "Sync to Ember sends the clips to your Ember server over Tailscale, so both Macs pool into one dataset. The totals then count every Mac. Clips wait on this Mac while Ember can’t be reached.",
-        "Auto-observe reads the text field again when you leave it, or after a minute, through Accessibility. Small fixes become the transcript; bigger ones wait in Fix these. Password fields are never read.",
-        "Fix these: listen (⌘L), correct the text to exactly what was said, then accept (⌘Return) or discard (⌘D). ⌘[ and ⌘] move between clips.",
-        "Export writes WAV files and a NeMo manifest, manifest.jsonl, to a folder you choose. Delete all also removes the clips this Mac sent to Ember.",
-    ])
-
+struct LabsView: View {
     @Bindable var session: StudioSession
-    @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.studioPageVisible) private var visible
     @State private var selectedID: UUID?
     @State private var draft = ""
     @State private var addingSpeaker = false
@@ -47,10 +41,6 @@ public struct LabsView: View {
     @FocusState private var speakerFocused: Bool
     @FocusState private var serverFocused: Bool
 
-    public init(session: StudioSession) {
-        self.session = session
-    }
-
     private var labs: LabsLibrary { session.labs }
     private var queue: [TrainingClip] { labs.reviewQueue }
     private var current: TrainingClip? {
@@ -58,10 +48,9 @@ public struct LabsView: View {
         return queue.first { $0.id == selectedID } ?? queue.first
     }
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: StudioStyle.sectionSpacing) {
-                header
                 summary
                 collection
                 review
@@ -75,20 +64,12 @@ public struct LabsView: View {
             }
             .studioPageColumn()
         }
-        .frame(minWidth: 560, minHeight: 600)
-        .font(.geist(14)).foregroundStyle(StudioStyle.ink)
-        .background(StudioStyle.paper).tint(StudioStyle.accent)
-        .background(alignment: .top) { WindowDragArea().frame(height: 44) }
-        .background(StudioWindowChrome()).ignoresSafeArea(.container, edges: .top)
-        .task {
+        .task(id: visible) {
+            guard visible else { return }
             await labs.load()
             labs.sync.refresh()
         }
-        .onChange(of: session.settings.labsEnabled, initial: true) { _, enabled in
-            guard !enabled else { return }
-            labs.stopPlayback()
-            dismissWindow(id: Self.windowID)
-        }
+        .onChange(of: visible) { if !visible { labs.stopPlayback() } }
         .onChange(of: current?.id, initial: true) { draft = current?.reviewText ?? "" }
         .onDisappear { labs.stopPlayback() }
         .confirmationDialog("Delete all training clips?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -99,18 +80,6 @@ public struct LabsView: View {
         } message: {
             Text(deleteMessage)
         }
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            Text("Labs")
-                .font(.geist(22, .semibold)).tracking(-0.44)
-                .foregroundStyle(StudioStyle.strong)
-                .accessibilityAddTraits(.isHeader)
-            StudioHelpButton(title: Self.help.title, lines: Self.help.lines)
-            Spacer(minLength: 0)
-        }
-        .padding(.top, 26)
     }
 
     private var pooled: LabsServerSummary? {
