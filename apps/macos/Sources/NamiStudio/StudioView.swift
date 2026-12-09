@@ -5,7 +5,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 public struct StudioView: View {
-    public static let windowID = "studio"
     @Bindable var session: StudioSession
     /// `dictate` is the main screen; every other page is a section of the Settings sheet over it.
     public enum Page: String, CaseIterable, Sendable {

@@ -251,9 +251,8 @@ of request, the language, the model and the time, never the words.
 
 Labs holds experiments that are off until you ask for them. Turn on **Settings →
 General → Labs**; a flask then appears in the rail below Settings and opens the Labs
-page in the main window, like General or Shortcuts. **⌘7** opens it too, and **Window →
-Labs** (**⌥⌘L**) brings the main window forward on it. With Labs off, Nami looks and
-behaves as before and collects nothing.
+page in the main window, like General or Shortcuts (**⌘7**). Turning Labs off removes
+the flask, and Nami looks and behaves as before and collects nothing.
 
 The first experiment collects training data to fine-tune Parakeet on your voices.
 Turn on **Collect training data** and choose who is speaking (**Speaker**: Oleg,
@@ -352,7 +351,8 @@ language, which you click to change.
 A faint rail on the left edge opens **Models**, **Vocabulary**, **Snippets** and **Actions** and,
 below its divider, **Settings**. Each opens the Settings sheet over the whole window on that
 section. Its list runs **General** (**⌘1** or **⌘,**), **Models** (**⌘2**), **Vocabulary** (**⌘3**),
-**Snippets** (**⌘4**), **Actions** (**⌘5**) and **Shortcuts** (**⌘6**); hold **⌘** to see these numbers
+**Snippets** (**⌘4**), **Actions** (**⌘5**) and **Shortcuts** (**⌘6**), then **Labs** (**⌘7**) while
+[Labs](#labs) is on, below its own divider in the rail too; hold **⌘** to see these numbers
 beside the list, or beside the rail's icons on the main screen. Press **Escape** or click **×** to
 go back to the main screen; in a text field, the first Escape leaves the field. **General** ends
 with **Setup** (permissions), folded into one **Setup complete** row once everything is allowed,

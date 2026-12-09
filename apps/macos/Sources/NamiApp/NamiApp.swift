@@ -66,7 +66,7 @@ struct NamiApp: App {
     }
 
     var body: some Scene {
-        Window("Nami", id: StudioView.windowID) {
+        Window("Nami", id: "studio") {
             StudioView(session: session, page: $page)
                 // Dictation belongs to the app and keeps running without a window.
                 .onDisappear { session.stopPlayback() }
@@ -85,7 +85,6 @@ struct NamiApp: App {
                 Button("Settings…") { page = .settings }
                     .keyboardShortcut(",", modifiers: .command)
             }
-            LabsCommands(session: session, page: $page)
         }
     }
 

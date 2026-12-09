@@ -2,30 +2,6 @@ import AppKit
 import NamiCore
 import SwiftUI
 
-public struct LabsCommands: Commands {
-    let session: StudioSession
-    @Binding var page: StudioView.Page
-    @Environment(\.openWindow) private var openWindow
-
-    public init(session: StudioSession, page: Binding<StudioView.Page>) {
-        self.session = session
-        _page = page
-    }
-
-    public var body: some Commands {
-        CommandGroup(before: .windowList) {
-            if session.settings.labsEnabled {
-                Button("Labs") {
-                    page = .labs
-                    openWindow(id: StudioView.windowID)
-                }
-                .keyboardShortcut("l", modifiers: [.command, .option])
-                Divider()
-            }
-        }
-    }
-}
-
 struct LabsView: View {
     @Bindable var session: StudioSession
     @Environment(\.studioPageVisible) private var visible
