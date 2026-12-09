@@ -263,9 +263,9 @@ Delphine, or **Add name…**). Each dictation then keeps:
 - the speaker, the language (detected from the words when the language is Auto) and
   the app you dictated into.
 
-Clips stay on this Mac in `~/Library/Application Support/Nami/Labs/Clips` and are
-never uploaded. Translations, spoken commands and retries are not collected; snippets
-are kept but not observed. Password managers and password fields are skipped.
+Clips are kept in `~/Library/Application Support/Nami/Labs/Clips`. Translations, spoken
+commands and retries are not collected; snippets are kept but not observed. Password
+managers and password fields are skipped.
 
 **Auto-observe corrections** reads the text field again through Accessibility when you
 leave it, send the message or after a minute. Nami finds the text it pasted and
@@ -285,7 +285,38 @@ spot checks. Listen (**⌘L**), correct the text to exactly what was said, then
 **Export…** writes a dataset folder (`nami-dataset-<date>`) with `audio/<id>.wav` and a
 NeMo `manifest.jsonl`, one line per clip with `audio_filepath`, `duration`, `text`,
 `speaker`, `language` and `source` (`auto` or `reviewed`). Clips still waiting in Fix
-these are left out. **Delete all…** removes every clip.
+these are left out. **Delete all…** removes every clip from this Mac and, after a
+confirmation, the clips this Mac sent to Ember.
+
+### Sync to Ember
+
+**Sync to Ember** (on by default) sends the clips to the Ember server over Tailscale, so
+recordings from several Macs pool into one dataset. The address is under **Ember
+server** below the switches (default `https://ember-1.tail4eeac.ts.net`, no token). The
+totals card then shows the pooled hours per speaker and language, with a status line
+such as "Synced 2 min ago · 214 clips" and this Mac's share. On a second Mac, choose
+its own **Speaker**.
+
+Uploads never block dictation. Changes wait in a queue on disk
+(`Labs/sync.json`) and are sent in the background: new clips, label and status
+changes after review, discards and deletions. When Ember can't be reached the queue
+keeps growing and is retried with backoff (5 s doubling up to 5 min); opening Labs
+retries at once. On launch Nami asks Ember what changed since the last sync, re-sends
+clips the server lost and corrects any that differ. Clips from other Macs are never
+downloaded or deleted.
+
+The contract, under `/api/nami/labs`:
+
+- `PUT /clips/{clipId}`: multipart with a `meta` JSON part and an `audio` WAV part.
+  Meta: `clipId` (lowercase UUID), `createdAt`, `durationSec`, `speaker`, `language`,
+  `app`, `text`, `source` (`auto`, `observed` or `reviewed`), `status` (`ready`,
+  `needs_review` or `discarded`), `device`, `naniVersion`.
+- `PATCH /clips/{clipId}`: the same meta as JSON. A 404 makes Nami upload the clip
+  again with its audio.
+- `DELETE /clips/{clipId}`: a 404 counts as done.
+- `GET /clips?since=<ISO 8601>`: `{"clips": [...], "serverTime": "..."}` or a bare list.
+- `GET /summary`: `totalSec`, `bySpeaker`, `byLanguage`, `bySpeakerLanguage`, `clips`,
+  `readyClips`, `lastSyncAt`.
 
 ## Open the recording studio
 
