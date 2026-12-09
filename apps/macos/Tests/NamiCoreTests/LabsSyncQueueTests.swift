@@ -221,6 +221,18 @@ private func meta(_ clip: TrainingClip, discarded: Bool = false) -> LabsClipMeta
     #expect(listing.serverTime == LabsSyncTime.date("2026-12-09T10:00:00Z"))
     let bare = try JSONDecoder().decode(LabsRemoteListing.self, from: Data(#"[{"clipId": "c"}]"#.utf8))
     #expect(bare.clips.map(\.clipId) == ["c"] && bare.serverTime == nil)
+
+    let sent = meta(clip(.reviewed))
+    var measured = sent
+    measured.durationSec = 2.29
+    let echoed = try JSONDecoder().decode(LabsRemoteListing.self, from: Data("[\(String(decoding: try JSONEncoder().encode(measured), as: UTF8.self))]".utf8))
+    #expect(echoed.clips.map(\.clipId) == [sent.clipId] && echoed.clips[0].fingerprint == sent.fingerprint)
+    var state = LabsSyncState(server: "https://ember.test")
+    let id = try #require(UUID(uuidString: sent.clipId))
+    state.record(sent, id: id)
+    state.complete(state.items[0], .done, at: Date(), jitter: 0.5)
+    state.reconcile(local: [id: sent], listing: echoed.clips, full: true)
+    #expect(state.items.isEmpty && state.knows(id))
 }
 
 @Test func syncStatusLineReadsCalmly() {
