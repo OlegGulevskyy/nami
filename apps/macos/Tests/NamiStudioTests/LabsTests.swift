@@ -71,9 +71,9 @@ private func labsProject() throws -> URL {
                       requestMicrophone: { false }, requestInputMonitoring: { false }, openSettings: { _ in false })
 }
 
-private func environment(_ field: FocusedField, limit: Duration = .seconds(5)) -> LabsEnvironment {
+private func environment(_ field: FocusedField, limit: Duration = .seconds(5), sync: LabsSyncEnvironment = .unavailable) -> LabsEnvironment {
     LabsEnvironment(focusedField: { field }, random: { 1 }, settleDelay: .zero, pollInterval: .milliseconds(5),
-                    observationLimit: limit)
+                    observationLimit: limit, sync: sync)
 }
 
 @MainActor private func waitFor(_ condition: @MainActor () -> Bool) async throws {
@@ -92,7 +92,8 @@ private func environment(_ field: FocusedField, limit: Duration = .seconds(5)) -
     var pasteResult: TranscriptPasteResult = .sent
     var session: StudioSession!
 
-    init(field: FocusedField = FocusedField(), limit: Duration = .seconds(5), cleanupOn: Bool = true) throws {
+    init(field: FocusedField = FocusedField(), limit: Duration = .seconds(5), cleanupOn: Bool = true,
+         sync: LabsSyncEnvironment = .unavailable) throws {
         project = try labsProject()
         session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"),
             permissions: labsPermissions(), pastePreparer: { [unowned self] in { [unowned self] text, _ in
@@ -102,7 +103,7 @@ private func environment(_ field: FocusedField, limit: Duration = .seconds(5)) -
             } },
             engineBuilder: { [unowned self] _ in self.engine }, dictationKeyStore: .unavailable,
             cleanupProcessors: [.qwen: cleanup], captureBuilder: { [unowned self] _ in self.capture },
-            labsEnvironment: environment(field, limit: limit), clipboardWriter: { _ in true })
+            labsEnvironment: environment(field, limit: limit, sync: sync), clipboardWriter: { _ in true })
         if cleanupOn {
             session.settings.cleanupEngine = .qwen
             session.settings.cleanupEnabled = true
@@ -154,7 +155,7 @@ private func environment(_ field: FocusedField, limit: Duration = .seconds(5)) -
     #expect(!saved.labsEnabled && saved.labs.speaker == "Delphine" && saved.language == "fr")
 }
 
-@Test func railShowsLabsOnlyWhileLabsIsOn() {
+@Test @MainActor func railShowsLabsOnlyWhileLabsIsOn() {
     let pages = StudioView.Page.rail.map(RailEntry.page)
     #expect(GhostRail.entries(labs: false) == pages + [.divider, .page(.settings)])
     #expect(GhostRail.entries(labs: true) == pages + [.divider, .page(.settings), .labs])
@@ -355,4 +356,48 @@ private func environment(_ field: FocusedField, limit: Duration = .seconds(5)) -
     library.deleteAll()
     #expect(library.clips.isEmpty && library.summary.clips == 0)
     #expect(!FileManager.default.fileExists(atPath: library.clipsDirectory.path))
+}
+
+@Test @MainActor func syncFollowsTheLabsAndSyncSwitches() async throws {
+    let stub = EmberStub()
+    let harness = try LabsHarness(field: FocusedField(bundleID: "com.example.chat"), sync: stub.environment())
+    harness.session.settings.labs.server = stub.base
+    harness.session.startLabs()
+    try await harness.dictate()
+    #expect(!harness.session.settings.syncsTrainingData && stub.log.isEmpty)
+
+    harness.session.settings.labs.sync = false
+    harness.enableCollection()
+    try await harness.dictate()
+    #expect(await harness.clips().count == 1 && stub.log.isEmpty && !harness.session.labs.sync.active)
+
+    harness.session.settings.labs.sync = true
+    try await waitFor { harness.session.labs.sync.active }
+    await harness.session.labs.settle()
+    let clip = try #require(harness.session.labs.clips.first)
+    #expect(stub.clip(clip.id)?.meta.text == "um please call dolphin at noon today")
+    #expect(stub.clip(clip.id)?.meta.app == "com.example.chat")
+
+    harness.session.settings.labsEnabled = false
+    let requests = stub.log.count
+    harness.session.labs.sync.refresh()
+    await harness.session.labs.settle()
+    #expect(!harness.session.labs.sync.active && stub.log.count == requests)
+}
+
+@Test @MainActor func aStalledServerNeverHoldsUpDictation() async throws {
+    let stub = EmberStub()
+    stub.hold()
+    let harness = try LabsHarness(field: FocusedField(bundleID: "com.example.chat"), sync: stub.environment())
+    harness.session.settings.labs.server = stub.base
+    harness.enableCollection()
+    try await harness.dictate()
+    try await waitFor { stub.heldCount > 0 }
+    try await harness.dictate()
+    #expect(harness.pasted == [harness.cleanup.output, harness.cleanup.output])
+    #expect(!harness.session.phase.busy && harness.session.runs.count == 2 && stub.clips.isEmpty)
+
+    stub.release()
+    let clips = await harness.clips()
+    #expect(clips.count == 2 && stub.clips.count == 2 && harness.session.labs.sync.state.pending == 0)
 }

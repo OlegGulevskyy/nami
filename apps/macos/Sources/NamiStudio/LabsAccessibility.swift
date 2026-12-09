@@ -1,10 +1,19 @@
 import AppKit
 import ApplicationServices
 import NamiCore
+import SystemConfiguration
 
 extension LabsEnvironment {
     public static func system() -> LabsEnvironment {
-        LabsEnvironment(focusedField: { AccessibilityFieldProbe.focusedField() })
+        LabsEnvironment(focusedField: { AccessibilityFieldProbe.focusedField() }, sync: .system())
+    }
+}
+
+extension LabsSyncEnvironment {
+    public static func system() -> LabsSyncEnvironment {
+        let name = (SCDynamicStoreCopyComputerName(nil, nil) as String?)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return LabsSyncEnvironment(transport: .live, device: name?.isEmpty == false ? name! : "Mac", version: version ?? "dev")
     }
 }
 

@@ -6,15 +6,18 @@ import Observation
 
 public struct LabsSettings: Codable, Equatable, Sendable {
     public static let defaultSpeakers = ["Oleg", "Delphine"]
+    public static let defaultServer = "https://ember-1.tail4eeac.ts.net"
 
     public var collect = false
     public var observeCorrections = true
     public var speaker = LabsSettings.defaultSpeakers[0]
     public var speakers = LabsSettings.defaultSpeakers
+    public var sync = true
+    public var server = LabsSettings.defaultServer
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case collect, observeCorrections, speaker, speakers }
+    private enum CodingKeys: String, CodingKey { case collect, observeCorrections, speaker, speakers, sync, server }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -26,6 +29,9 @@ public struct LabsSettings: Codable, Equatable, Sendable {
         let chosen = (try values.decodeIfPresent(String.self, forKey: .speaker) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         speaker = chosen.isEmpty ? speakers[0] : chosen
         if !speakers.contains(speaker) { speakers.append(speaker) }
+        sync = try values.decodeIfPresent(Bool.self, forKey: .sync) ?? true
+        let address = (try values.decodeIfPresent(String.self, forKey: .server) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        server = address.isEmpty ? Self.defaultServer : address
     }
 
     public mutating func addSpeaker(_ name: String) {
@@ -62,15 +68,17 @@ public struct LabsEnvironment: Sendable {
     public var settleDelay: Duration
     public var pollInterval: Duration
     public var observationLimit: Duration
+    public var sync: LabsSyncEnvironment
 
     public init(focusedField: @escaping @Sendable () -> FocusedField, random: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) },
                 settleDelay: Duration = .milliseconds(150), pollInterval: Duration = .milliseconds(750),
-                observationLimit: Duration = .seconds(60)) {
+                observationLimit: Duration = .seconds(60), sync: LabsSyncEnvironment = .unavailable) {
         self.focusedField = focusedField
         self.random = random
         self.settleDelay = settleDelay
         self.pollInterval = pollInterval
         self.observationLimit = observationLimit
+        self.sync = sync
     }
 
     public static var unavailable: Self { LabsEnvironment(focusedField: { FocusedField() }, random: { 1 }) }
@@ -110,6 +118,7 @@ public final class LabsLibrary {
     public var errorMessage: String?
 
     public let directory: URL
+    public let sync: LabsSync
     var clipsDirectory: URL { directory.appendingPathComponent("Clips", isDirectory: true) }
     @ObservationIgnored let environment: LabsEnvironment
     @ObservationIgnored private var pending: [UUID: TrainingClip] = [:]
@@ -121,6 +130,13 @@ public final class LabsLibrary {
     init(directory: URL, environment: LabsEnvironment) {
         self.directory = directory
         self.environment = environment
+        sync = LabsSync(directory: directory, audioDirectory: directory.appendingPathComponent("Clips", isDirectory: true),
+                        environment: environment.sync)
+    }
+
+    func configureSync(active: Bool, server: String) {
+        guard sync.configure(active: active, server: server) else { return }
+        if loaded { sync.begin(clips) } else { Task { await load() } }
     }
 
     public var reviewQueue: [TrainingClip] { clips.filter(\.needsReview) }
@@ -142,6 +158,7 @@ public final class LabsLibrary {
         merged += pending.values.filter { !known.contains($0.id) }
         clips = merged.sorted { $0.date > $1.date }
         loaded = true
+        sync.begin(clips)
     }
 
     func collect(_ capture: TrainingCapture) {
@@ -175,6 +192,7 @@ public final class LabsLibrary {
         writes = []
         for task in tasks { await task.value }
         for task in watches.values { await task.value }
+        await sync.settle()
     }
 
     private func watch(_ clip: TrainingClip, probe: any FieldProbing) {
@@ -203,6 +221,7 @@ public final class LabsLibrary {
         clip.finish(outcome, spotCheck: environment.random() < Self.spotCheckRate)
         save(clip)
         replace(clip)
+        sync.record(clip)
     }
 
     func stopObserving() {
@@ -221,12 +240,14 @@ public final class LabsLibrary {
         clip.accept(text)
         save(clip)
         clips[index] = clip
+        sync.record(clip)
     }
 
     public func discard(_ id: UUID) {
         if playingID == id { stopPlayback() }
         do {
             try LabsStore.delete(id, in: clipsDirectory)
+            if let clip = clips.first(where: { $0.id == id }) { sync.discard(clip) }
             clips.removeAll { $0.id == id }
         } catch { errorMessage = "Could not discard the clip: \(error.localizedDescription)" }
     }
@@ -241,6 +262,7 @@ public final class LabsLibrary {
                 try FileManager.default.removeItem(at: clipsDirectory)
             }
             clips = []
+            sync.deleteAll()
         } catch { errorMessage = "Could not delete the clips: \(error.localizedDescription)" }
     }
 

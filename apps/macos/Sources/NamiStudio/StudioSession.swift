@@ -508,11 +508,16 @@ public final class StudioSession {
         return true
     }
 
+    public func startLabs() {
+        labs.configureSync(active: settings.syncsTrainingData, server: settings.labs.server)
+    }
+
     private func settingsChanged() {
         // Before any engine rebuild below reads it.
         cleanupService.serverConnection.endpoint = serverEndpoint
         if settings.cleanupEnabled { cleanupService.prewarm(settings.cleanupEngine) }
         if !settings.collectsTrainingData || !settings.labs.observeCorrections { labs.stopObserving() }
+        labs.configureSync(active: settings.syncsTrainingData, server: settings.labs.server)
         followTranslateSwitch()
         if !phase.busy {
             if engineKey != key(settings) {

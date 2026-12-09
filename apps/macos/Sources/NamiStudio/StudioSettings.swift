@@ -40,6 +40,7 @@ public struct StudioSettings: Codable, Equatable, Sendable {
     public var labsEnabled = false
     public var labs = LabsSettings()
     public var collectsTrainingData: Bool { labsEnabled && labs.collect }
+    public var syncsTrainingData: Bool { labsEnabled && labs.sync }
     public func cloudModel(for provider: DictationProvider) -> String {
         cloudModels[provider.rawValue] ?? provider.models[0].id
     }

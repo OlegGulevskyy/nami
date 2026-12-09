@@ -61,6 +61,7 @@ struct NamiApp: App {
             // Groq text cleanup is the default once a Groq key is saved, unless a mode was chosen.
             session.applyCleanupDefault()
             session.prepareForRecording()
+            session.startLabs()
         }
     }
 
