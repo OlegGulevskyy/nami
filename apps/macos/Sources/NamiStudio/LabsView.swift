@@ -26,10 +26,11 @@ public struct LabsView: View {
     static let shortcutLabel = "⌥⌘L"
     static let help = (title: "Labs", lines: [
         "Labs collects your own dictations to fine-tune speech recognition on your voice. Nothing is collected until you turn on Collect training data.",
-        "Each dictation keeps its audio (16 kHz mono) and Parakeet’s raw transcript, before cleanup. Clips stay on this Mac and are never uploaded.",
+        "Each dictation keeps its audio (16 kHz mono) and Parakeet’s raw transcript, before cleanup, on this Mac.",
+        "Sync to Ember sends the clips to your Ember server over Tailscale, so both Macs pool into one dataset. The totals then count every Mac. Clips wait on this Mac while Ember can’t be reached.",
         "Auto-observe reads the text field again when you leave it, or after a minute, through Accessibility. Small fixes become the transcript; bigger ones wait in Fix these. Password fields are never read.",
         "Fix these: listen (⌘L), correct the text to exactly what was said, then accept (⌘Return) or discard (⌘D). ⌘[ and ⌘] move between clips.",
-        "Export writes WAV files and a NeMo manifest, manifest.jsonl, to a folder you choose.",
+        "Export writes WAV files and a NeMo manifest, manifest.jsonl, to a folder you choose. Delete all also removes the clips this Mac sent to Ember.",
     ])
 
     @Bindable var session: StudioSession
@@ -40,8 +41,11 @@ public struct LabsView: View {
     @State private var newSpeaker = ""
     @State private var confirmingDelete = false
     @State private var exported: DatasetExport?
+    @State private var showingServer = false
+    @State private var serverDraft = ""
     @FocusState private var editorFocused: Bool
     @FocusState private var speakerFocused: Bool
+    @FocusState private var serverFocused: Bool
 
     public init(session: StudioSession) {
         self.session = session
@@ -76,7 +80,10 @@ public struct LabsView: View {
         .background(StudioStyle.paper).tint(StudioStyle.accent)
         .background(alignment: .top) { WindowDragArea().frame(height: 44) }
         .background(StudioWindowChrome()).ignoresSafeArea(.container, edges: .top)
-        .task { await labs.load() }
+        .task {
+            await labs.load()
+            labs.sync.refresh()
+        }
         .onChange(of: session.settings.labsEnabled, initial: true) { _, enabled in
             guard !enabled else { return }
             labs.stopPlayback()
@@ -90,7 +97,7 @@ public struct LabsView: View {
                 exported = nil
             }
         } message: {
-            Text("\(clipCount(labs.summary.clips)) and their audio will be removed from this Mac. This can’t be undone.")
+            Text(deleteMessage)
         }
     }
 
@@ -106,32 +113,56 @@ public struct LabsView: View {
         .padding(.top, 26)
     }
 
+    private var pooled: LabsServerSummary? {
+        session.settings.syncsTrainingData && labs.sync.active ? labs.sync.state.summary : nil
+    }
+
     private var summary: some View {
-        let summary = labs.summary
+        let local = labs.summary, pooled = pooled
+        let seconds = pooled?.totalSec ?? local.seconds, clips = pooled?.clips ?? local.clips
         return StudioCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(summary.clips == 0 ? "0 min" : TrainingDuration.text(summary.seconds))
+                    Text(duration(seconds, clips: clips))
                         .font(.geist(30, .semibold)).monospacedDigit().tracking(-0.6)
                         .foregroundStyle(StudioStyle.strong)
-                    if summary.clips > 0 {
-                        Text(clipCount(summary.clips))
+                    if clips > 0 {
+                        Text(pooled == nil ? clipCount(clips) : "on Ember")
                             .font(.geist(13)).foregroundStyle(StudioStyle.quiet)
                     }
                     Spacer(minLength: 8)
                     MonoTag(text: session.settings.collectsTrainingData ? "Collecting" : "Paused")
                 }
-                if summary.clips > 0 {
-                    Text(summary.speakerLine).font(.geist(14)).foregroundStyle(StudioStyle.ink)
-                    Text(summary.languageLine).font(.geistMono(12)).foregroundStyle(StudioStyle.quiet)
+                if let pooled, pooled.clips > 0 {
+                    Text(pooled.speakerLine).font(.geist(14)).foregroundStyle(StudioStyle.ink)
+                    Text(pooled.languageLine).font(.geistMono(12)).foregroundStyle(StudioStyle.quiet)
+                } else if local.clips > 0 {
+                    Text(local.speakerLine).font(.geist(14)).foregroundStyle(StudioStyle.ink)
+                    Text(local.languageLine).font(.geistMono(12)).foregroundStyle(StudioStyle.quiet)
                 } else {
                     Text("Nothing collected yet.").font(.geist(14)).foregroundStyle(StudioStyle.quiet)
                 }
+                if labs.sync.statusLine(now: Date()) != nil { syncLine(local: local, pooled: pooled != nil) }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func syncLine(local: TrainingSummary, pooled: Bool) -> some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            HStack(spacing: 6) {
+                Image(systemName: labs.sync.problem == nil ? "arrow.triangle.2.circlepath" : "exclamationmark.circle")
+                    .font(.system(size: 11)).accessibilityHidden(true)
+                Text(labs.sync.statusLine(now: context.date) ?? "").lineLimit(1)
+                Spacer(minLength: 8)
+                if pooled { Text("This Mac \(duration(local.seconds, clips: local.clips))").lineLimit(1) }
+            }
+            .font(.geist(12)).foregroundStyle(StudioStyle.quiet)
+            .padding(.top, 10)
+            .overlay(alignment: .top) { Rectangle().fill(StudioStyle.line).frame(height: 1).padding(.top, 2) }
+        }
     }
 
     private var collection: some View {
@@ -140,6 +171,7 @@ public struct LabsView: View {
                 StudioToggleRow(icon: "waveform", title: "Collect training data", isOn: $session.settings.labs.collect)
                 StudioToggleRow(icon: "eye", title: "Auto-observe corrections", isOn: $session.settings.labs.observeCorrections)
                     .disabled(!session.settings.labs.collect)
+                StudioToggleRow(icon: "arrow.triangle.2.circlepath", title: "Sync to Ember", isOn: $session.settings.labs.sync)
                 StudioRow(icon: "person", title: "Speaker") {
                     StudioMenu(value: session.settings.labs.speaker) {
                         ForEach(session.settings.labs.speakers, id: \.self) { name in
@@ -160,7 +192,68 @@ public struct LabsView: View {
                 }
                 if addingSpeaker { speakerEditor }
             }
+            serverDisclosure
         }
+    }
+
+    private var serverDisclosure: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                serverDraft = session.settings.labs.server
+                showingServer.toggle()
+                serverFocused = showingServer
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                        .rotationEffect(.degrees(showingServer ? 90 : 0))
+                    Text("Ember server")
+                    if !showingServer {
+                        Text(labs.sync.server?.host ?? session.settings.labs.server).font(.geistMono(11)).lineLimit(1)
+                    }
+                }
+            }
+            .buttonStyle(StudioQuietButtonStyle())
+            .accessibilityLabel(showingServer ? "Hide Ember server" : "Show Ember server")
+            if showingServer {
+                StudioCard {
+                    HStack(spacing: 8) {
+                        TextField(LabsSettings.defaultServer, text: $serverDraft)
+                            .studioInput(mono: true)
+                            .focused($serverFocused)
+                            .onSubmit(saveServer)
+                            .accessibilityLabel("Ember server address")
+                        Button("Default") { serverDraft = LabsSettings.defaultServer; saveServer() }
+                            .buttonStyle(.studioSecondary)
+                            .disabled(session.settings.labs.server == LabsSettings.defaultServer)
+                        Button("Save", action: saveServer)
+                            .buttonStyle(.studioPrimary)
+                            .disabled(serverDraft.trimmingCharacters(in: .whitespacesAndNewlines) == session.settings.labs.server)
+                    }
+                    .padding(StudioStyle.rowPadding)
+                }
+            }
+        }
+        .padding(.horizontal, showingServer ? 0 : 4)
+    }
+
+    private func saveServer() {
+        let address = serverDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        session.settings.labs.server = address.isEmpty ? LabsSettings.defaultServer : address
+        serverDraft = session.settings.labs.server
+        labs.sync.refresh()
+    }
+
+    private var deleteMessage: String {
+        let local = labs.summary.clips
+        let mac = "\(clipCount(local)) and their audio will be removed from this Mac"
+        guard labs.sync.state.sentClips > 0 || labs.sync.state.pending > 0 else { return mac + ". This can’t be undone." }
+        let sent = labs.sync.state.sentClips
+        let remote = sent > 0 ? "the \(clipCount(sent)) this Mac sent will be deleted from Ember" : "nothing more will be sent to Ember"
+        return (local > 0 ? mac + ", and " : "") + remote + ". This can’t be undone."
+    }
+
+    private func duration(_ seconds: Double, clips: Int) -> String {
+        clips == 0 ? "0 min" : TrainingDuration.text(seconds)
     }
 
     private var speakerEditor: some View {
@@ -290,7 +383,7 @@ public struct LabsView: View {
                 StudioRow(icon: "trash", title: "Delete all clips") {
                     Button("Delete all…", role: .destructive) { confirmingDelete = true }
                         .buttonStyle(.studioSecondary)
-                        .disabled(summary.clips == 0)
+                        .disabled(summary.clips == 0 && labs.sync.state.sentClips == 0)
                 }
             }
         }
