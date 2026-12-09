@@ -250,9 +250,10 @@ of request, the language, the model and the time, never the words.
 ## Labs
 
 Labs holds experiments that are off until you ask for them. Turn on **Settings →
-General → Labs**; a flask then appears in the rail under Settings, and **Window → Labs**
-(**⌥⌘L**) opens the Labs window. With Labs off, Nami looks and behaves as before and
-collects nothing.
+General → Labs**; a flask then appears in the rail below Settings and opens the Labs
+page in the main window, like General or Shortcuts. **⌘7** opens it too, and **Window →
+Labs** (**⌥⌘L**) brings the main window forward on it. With Labs off, Nami looks and
+behaves as before and collects nothing.
 
 The first experiment collects training data to fine-tune Parakeet on your voices.
 Turn on **Collect training data** and choose who is speaking (**Speaker**: Oleg,
