@@ -111,29 +111,13 @@ public enum CleanupOutput {
         return nil
     }
 
-    /// Catch catastrophic shortening, not semantic correctness. Legitimate
-    /// aggressive edits may fall back too; preserving the dictation is safer.
+    /// Catch catastrophic shortening, not semantic correctness. A spoken self-correction
+    /// in English, Russian or French may drop most of the words; a summary or an answer may not.
     public static func isSeverelyTruncated(_ output: String, original: String) -> Bool {
-        let originalWords = original.split(whereSeparator: \.isWhitespace).count
+        let originalWords = SelfCorrection.spokenWordCount(original)
         let outputWords = output.split(whereSeparator: \.isWhitespace).count
         guard originalWords >= 6 && outputWords * 5 < originalWords * 2 else { return false }
-        return !isRestatedCorrection(output, original: original)
-    }
-
-    /// Repeated false starts can be longer than their complete correction. Allow
-    /// a literal corrected suffix only when it retains every non-disfluency word;
-    /// a short summary or an unrelated final sentence still fails the length gate.
-    private static func isRestatedCorrection(_ output: String, original: String) -> Bool {
-        func words(_ text: String) -> [String] {
-            text.lowercased().split(whereSeparator: \.isWhitespace)
-                .map { $0.trimmingCharacters(in: .punctuationCharacters) }.filter { !$0.isEmpty }
-        }
-        let before = words(original), after = words(output)
-        guard after.count >= 4, before.suffix(after.count).elementsEqual(after) else { return false }
-        let cue = " " + before.filter { !["um", "uh", "erm"].contains($0) }.joined(separator: " ") + " "
-        guard cue.contains(" actually no ") || cue.contains(" no sorry ") else { return false }
-        let disfluencies: Set<String> = ["um", "uh", "erm", "actually", "no", "sorry"]
-        return Set(before).subtracting(disfluencies).isSubset(of: Set(after))
+        return !SelfCorrection.explainsShortening(output, original: original)
     }
 
     /// Plain text from a chat model: drops a leading reasoning block, a JSON string envelope,

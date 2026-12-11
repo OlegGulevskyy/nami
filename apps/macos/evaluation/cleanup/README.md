@@ -70,10 +70,16 @@ settings that selected it fall back to Automatic.
 Saved examples use quoted passages instead of JSON
 objects. New object/array wrappers, code fences, and thinking markers are rejected;
 old malformed results cannot be taught back to the model. A conservative length
-check rejects severe truncation (under 40% of the input's whitespace-separated
-words for inputs of six words or more). This may reject some valid aggressive
-edits; it cannot verify meaning or catch every omission. Vocabulary rules work
-independently.
+check rejects severe truncation (under 40% of the input's words, fillers such as
+um, euh or э not counted, for inputs of six words or more). A shorter result still
+passes when it only drops repetition, or when it applies a spoken self-correction:
+the input has a repair cue in English, Russian or French (“sorry,”, “I mean”,
+“scratch that”, “нет,”, “то есть”, “в смысле”, “pardon,”, “enfin non”,
+“je veux dire”…), the result keeps every word after the cue, invents almost nothing,
+and keeps every earlier sentence except the one being corrected. Single-word cues
+such as “no” or “non” count only next to a pause or another cue. This may reject
+some valid aggressive edits; it cannot verify meaning or catch every omission.
+Vocabulary rules work independently.
 
 Qwen uses MLX Swift LM **2.29.3**, `mlx-community/Qwen3-0.6B-4bit`, revision
 `73e3e38d981303bc594367cd910ea6eb48349da8`, greedy decoding and
