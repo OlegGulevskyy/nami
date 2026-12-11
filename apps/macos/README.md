@@ -318,6 +318,42 @@ The contract, under `/api/nami/labs`:
 - `GET /summary`: `totalSec`, `bySpeaker`, `byLanguage`, `bySpeakerLanguage`, `clips`,
   `readyClips`, `lastSyncAt`.
 
+### Cleanup engines
+
+The **Cleanup** tab of the Labs page tries other ways to clean up dictation, side by side
+with the cleanup chosen in **Models**. **Dictation cleanup** picks what runs after each
+dictation while Labs is on:
+
+- the cleanup chosen in Models (the default, so nothing changes until you pick another);
+- **Hex → Groq** (or **Hex → Local Qwen**): Hex first, then the Models cleanup on its text;
+- **Hex**: Hex CleanupTagger v3.1 alone. It only deletes fillers, repeats and the words
+  you took back, and fixes punctuation and numbers, in a few milliseconds and offline. It
+  is trained on English, so other languages and mixed English/Russian or English/French
+  dictation pass through untouched;
+- **Spokenly**: Spokenly Cleanup 1 by Spokenly, a 0.6B model (8-bit MLX) that rewrites
+  dictation in English, Russian, French, German, Spanish, Chinese and Japanese. It runs on
+  this Mac and copies the transcript ahead as a draft, so it takes tens of milliseconds;
+- **Hex → Spokenly**: both.
+
+The local engines run even with cleanup off in Models. Each model downloads on request
+(30 MB and 645 MB), with progress on the page, and every file is checked against a pinned
+SHA-256. A step that fails or is rejected by the same guard as other cleanup passes its
+input on, so you never get less than the step before it produced. Deleting a model
+switches **Dictation cleanup** back to the Models cleanup. Translations and spoken
+commands are never cleaned up this way.
+
+While Labs is on, every dictation is logged on this Mac in
+`~/Library/Application Support/Nami/Labs/cleanup-log.jsonl`, never synced: the engine,
+each step's provider, text and time, the raw transcript and the cleaned text. **Dictations**
+sums it up per engine (count, median time, share edited). **Compare** replays a past raw
+transcript, from history or a Labs clip, through every ready engine in turn and shows the
+results with their times.
+
+See [the Labs cleanup benchmark](evaluation/cleanup/labs-engines.md) for latency and
+EN/RU/FR results on an M4. Hex's decoder is adapted from
+[Hex](https://github.com/anomalyco/hex) (MIT); see
+`Sources/NamiStudio/Resources/Licenses/ThirdPartyNotices.md`.
+
 ## Open the recording studio
 
 Build and open the app from this directory:

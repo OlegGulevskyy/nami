@@ -3,8 +3,11 @@ import NamiCore
 import SwiftUI
 
 struct LabsView: View {
+    enum Tab: String, CaseIterable { case training, cleanup }
+
     @Bindable var session: StudioSession
     @Environment(\.studioPageVisible) private var visible
+    @State private var tab: Tab
     @State private var selectedID: UUID?
     @State private var draft = ""
     @State private var addingSpeaker = false
@@ -17,6 +20,11 @@ struct LabsView: View {
     @FocusState private var speakerFocused: Bool
     @FocusState private var serverFocused: Bool
 
+    init(session: StudioSession, tab: Tab = .training) {
+        self.session = session
+        _tab = State(initialValue: tab)
+    }
+
     private var labs: LabsLibrary { session.labs }
     private var queue: [TrainingClip] { labs.reviewQueue }
     private var current: TrainingClip? {
@@ -27,14 +35,21 @@ struct LabsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: StudioStyle.sectionSpacing) {
-                summary
-                collection
-                review
-                dataset
-                if let error = labs.errorMessage {
-                    ErrorLine(message: error) {
-                        Button { labs.errorMessage = nil } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.studioIcon).help("Dismiss").accessibilityLabel("Dismiss error")
+                StudioSegmentedPicker(label: "Labs", selection: $tab, options: Tab.allCases) {
+                    $0 == .training ? "Training data" : "Cleanup"
+                }
+                if tab == .cleanup {
+                    LabsCleanupView(session: session)
+                } else {
+                    summary
+                    collection
+                    review
+                    dataset
+                    if let error = labs.errorMessage {
+                        ErrorLine(message: error) {
+                            Button { labs.errorMessage = nil } label: { Image(systemName: "xmark") }
+                                .buttonStyle(.studioIcon).help("Dismiss").accessibilityLabel("Dismiss error")
+                        }
                     }
                 }
             }

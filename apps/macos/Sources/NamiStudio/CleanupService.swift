@@ -21,9 +21,19 @@ final class CleanupService {
     @ObservationIgnored private let injected: Set<CleanupEngine>
     @ObservationIgnored private var downloadTask: Task<Void, Never>?
     @ObservationIgnored private var warmTask: Task<Void, Never>?
+    var labInstalled: Set<LabsCleanupModel> = []
+    var labProgress: [LabsCleanupModel: Double] = [:]
+    var labTasks: [LabsCleanupModel: Task<Void, Never>] = [:]
+    var labRemoving: Set<LabsCleanupModel> = []
+    var labError: String?
+    var labDownloading: Bool { !labTasks.isEmpty || !labRemoving.isEmpty }
+    @ObservationIgnored let labProcessors: [LabsCleanupModel: any TextProcessor]
+    @ObservationIgnored let labRunners: [LabsCleanupModel: CleanupRunner]
+    @ObservationIgnored let labInjected: Set<LabsCleanupModel>
+    @ObservationIgnored var labWarm: Task<Void, Never>?
 
     init(processors overrides: [CleanupEngine: any TextProcessor] = [:], modelsRoot: URL = QwenModelAssets.root,
-         serverConnection: NamiServerConnection = .init()) {
+         serverConnection: NamiServerConnection = .init(), labProcessors labOverrides: [LabsCleanupModel: any TextProcessor] = [:]) {
         self.modelsRoot = modelsRoot
         self.serverConnection = serverConnection
         var processors: [CleanupEngine: any TextProcessor] = [
@@ -36,7 +46,12 @@ final class CleanupService {
         self.processors = processors
         runners = processors.mapValues { CleanupRunner(processor: $0) }
         injected = Set(overrides.keys)
+        let labProcessors = Self.labProcessors(root: modelsRoot).merging(labOverrides) { _, override in override }
+        self.labProcessors = labProcessors
+        labRunners = labProcessors.mapValues { CleanupRunner(processor: $0) }
+        labInjected = Set(labOverrides.keys)
         refreshAvailability()
+        refreshLabAvailability()
     }
 
     func refreshAvailability() {

@@ -24,10 +24,10 @@ let package = Package(
         .target(name: "NamiCore"),
         .target(name: "NamiAudio", dependencies: ["NamiCore"]),
         .target(name: "NamiStudio", dependencies: [
-            "NamiCore", "NamiAudio", "NamiWhisperKit", "NamiMLXCleanup",
+            "NamiCore", "NamiAudio", "NamiWhisperKit", "NamiMLXCleanup", "HexCleanupTagger",
             .product(name: "Sparkle", package: "Sparkle"),
             .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
-        ], resources: [.copy("Resources/Fonts"), .copy("Resources/nami-logo.svg"), .copy("Resources/Skills")]),
+        ], resources: [.copy("Resources/Fonts"), .copy("Resources/nami-logo.svg"), .copy("Resources/Skills"), .copy("Resources/Licenses")]),
         .target(name: "NamiWhisperKit", dependencies: [
             "NamiCore", .product(name: "WhisperKit", package: "argmax-oss-swift"),
             .product(name: "FluidAudio", package: "FluidAudio"),

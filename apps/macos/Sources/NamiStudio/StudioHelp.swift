@@ -56,6 +56,9 @@ extension StudioView.Page {
             "Auto-observe reads the text field again when you leave it, or after a minute, through Accessibility. Small fixes become the transcript; bigger ones wait in Fix these. Password fields are never read.",
             "Fix these: listen (⌘L), correct the text to exactly what was said, then accept (⌘Return) or discard (⌘D). ⌘[ and ⌘] move between clips.",
             "Export writes WAV files and a NeMo manifest, manifest.jsonl, to a folder you choose. Delete all also removes the clips this Mac sent to Ember.",
+            "Cleanup tries other ways to clean up dictation. Hex CleanupTagger (30 MB) only removes fillers, repeats and words you corrected, in English, in a few milliseconds; other languages pass through unchanged. Spokenly Cleanup 1 (645 MB) is a small model that rewrites EN, RU, FR and four more languages. Both run on this Mac, even with cleanup off in Models.",
+            "Hex → Groq cleans up with Hex first, then with the cleanup chosen in Models. If a step fails, the next one gets its input.",
+            "Every dictation is logged on this Mac, never synced: which engine ran, how long it took, and the text before and after. Compare replays a past dictation through every engine side by side.",
         ])
         }
     }

@@ -77,7 +77,7 @@ public struct RecordingRun: Identifiable, Codable, Sendable {
 @MainActor @Observable
 public final class StudioSession {
     public var updates: AppUpdates?
-    public var busyForUpdate: Bool { phase.busy || debugging.isBusy || debugging.cleanupLab.isBusy || cleanupService.managingModels || modelMaintenance }
+    public var busyForUpdate: Bool { phase.busy || debugging.isBusy || debugging.cleanupLab.isBusy || cleanupService.managingModels || cleanupService.labDownloading || modelMaintenance }
     private(set) var modelMaintenance = false
     @ObservationIgnored lazy var modelLibrary = ModelLibrary(roots: [cleanupService.modelsRoot, debugging.directory.appendingPathComponent("Models")])
     public let permissions: StudioPermissions
@@ -192,6 +192,7 @@ public final class StudioSession {
     public private(set) var pinNotice: String?
     public let debugging: DebuggingSession
     public let labs: LabsLibrary
+    let labsCleanup: LabsCleanupLab
     public var snippets = SnippetLibrary() {
         didSet {
             guard snippets != oldValue, !snippetsLoadFailed, !applyingStoredSnippets else { return }
@@ -266,6 +267,7 @@ public final class StudioSession {
                 engineBuilder: (@MainActor (StudioSettings) throws -> any TranscriptionEngine)? = nil,
                 dictationKeyStore: DictationAPIKeyStore? = nil,
                 cleanupProcessors: [CleanupEngine: any TextProcessor] = [:],
+                labsCleanupProcessors: [LabsCleanupModel: any TextProcessor] = [:],
                 modelDirectory: URL? = nil,
                 captureBuilder: @escaping @MainActor (String?) -> any AudioCapturing,
                 inputDevicesProvider: @escaping @MainActor () -> [AudioInputDevice] = { AudioInputDevice.available() },
@@ -287,6 +289,7 @@ public final class StudioSession {
         self.labs = LabsLibrary(directory: historyDirectory?.appendingPathComponent("Labs")
             ?? RecordingHistoryStore.defaultDirectory.deletingLastPathComponent().appendingPathComponent("Labs"),
             environment: labsEnvironment)
+        self.labsCleanup = LabsCleanupLab(directory: labs.directory)
         let serverConnection = NamiServerConnection()
         let dictationKeys = dictationKeyStore ?? (CommandLine.arguments.contains("--snapshot") ? .unavailable : .keychain())
         self.dictationKeys = dictationKeys
@@ -297,7 +300,7 @@ public final class StudioSession {
         if processors[.groq] == nil { processors[.groq] = GroqTextProcessor(apiKey: { await groqKey.key() }) }
         self.debugging = DebuggingSession(directory: debuggingDirectory,
             cleanupService: CleanupService(processors: processors, modelsRoot: modelDirectory ?? QwenModelAssets.root,
-                                           serverConnection: serverConnection),
+                                           serverConnection: serverConnection, labProcessors: labsCleanupProcessors),
             apiKeyStore: CommandLine.arguments.contains("--snapshot") ? nil
                 : .keychain(account: debuggingDirectory.standardizedFileURL.path))
         let cleanupService = debugging.cleanupLab.service
@@ -478,6 +481,7 @@ public final class StudioSession {
         automaticPreparationEnabled = true
         refreshPermissions()
         if settings.cleanupEnabled { cleanupService.prewarm(settings.cleanupEngine) }
+        prewarmLabsCleanup(settings)
         // Load the word list screen context filters with, off the main thread, before the first recording.
         if settings.readsScreenContext { Task.detached(priority: .utility) { _ = CommonWords.contains("the") } }
     }
@@ -516,6 +520,7 @@ public final class StudioSession {
         // Before any engine rebuild below reads it.
         cleanupService.serverConnection.endpoint = serverEndpoint
         if settings.cleanupEnabled { cleanupService.prewarm(settings.cleanupEngine) }
+        prewarmLabsCleanup(settings)
         if !settings.collectsTrainingData || !settings.labs.observeCorrections { labs.stopObserving() }
         labs.configureSync(active: settings.syncsTrainingData, server: settings.labs.server)
         followTranslateSwitch()
@@ -569,6 +574,7 @@ public final class StudioSession {
             // Groq translates what was said; nothing is cleaned up, quoted or pasted until Insert.
             configured.pasteWhenFinished = false
             configured.cleanupEnabled = false
+            configured.labs.cleanupEngine = .standard
             configured.quoteHighlights = false
             translation.warm()
             commandCenter.dismissCard()
@@ -576,6 +582,7 @@ public final class StudioSession {
             // A command is carried out, never pasted, cleaned up, or quoted.
             configured.pasteWhenFinished = false
             configured.cleanupEnabled = false
+            configured.labs.cleanupEngine = .standard
             configured.quoteHighlights = false
             refreshActionsIfChanged()
             commandCenter.prepare(actions: actions.actions)
@@ -595,7 +602,8 @@ public final class StudioSession {
             var samples: [Float] = []
             var stats = AudioStatistics()
             var rawText: String?
-            let speculative = options.cleanupEnabled && options.engine == "fast" ? self.cleanupService.speculation(
+            let speculative = options.cleanupEnabled && options.engine == "fast" && Self.labsCleanupEngine(options) == .standard
+                ? self.cleanupService.speculation(
                 id: id, language: options.language,
                 memory: options.cleanupUseMemory ? self.debugging.cleanupLab.memory : CleanupMemory(),
                 engine: options.cleanupEngine, timeout: options.cleanupTimeoutSeconds) : nil
@@ -621,6 +629,7 @@ public final class StudioSession {
                 self.awaitingMicrophone = true
                 self.status = "Waiting for the microphone…"
                 if options.cleanupEnabled { self.cleanupService.prewarm(options.cleanupEngine) }
+                self.prewarmLabsCleanup(options)
                 let timeout = self.microphoneWarmupTimeout
                 warmup = Task { [weak self] in
                     try? await Task.sleep(for: timeout)
@@ -1293,11 +1302,15 @@ public final class StudioSession {
         let original = text
         var text = text
         var processing: CleanupResult?
+        let labEngine = Self.labsCleanupEngine(options)
+        var labStages: [CleanupLogEntry.Stage] = []
+        // Labs engines on this Mac run even with cleanup off in Settings.
+        let cleansUp = options.cleanupEnabled || labEngine.usesHex || labEngine.usesSpokenly
         // A snippet replaces the dictation with the user's own text, so cleanup must not rewrite it.
         refreshSnippetsIfChanged()
         let snippet = snippets.expand(original)
         if let snippet { text = snippet.text }
-        else if options.cleanupEnabled, !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        else if cleansUp, !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             isCleaningUp = true
             status = "Cleaning up your dictation…"
             // Persist ASR before awaiting another model, including when the app is interrupted.
@@ -1311,11 +1324,20 @@ public final class StudioSession {
             request.prompts = debugging.promptStore.configuration
             request.screenContext = screenContext
             request.vocabulary = VocabularyList.parse(options.vocabulary)
-            processing = try await speculative?.finish(matching: request)
-            if let processing { debugging.promptStore.record(processing) }
-            else {
-                processing = try await cleanupService.run(request, engine: options.cleanupEngine,
-                    timeout: options.cleanupTimeoutSeconds, source: previous == nil ? "Dictation cleanup" : "History retry cleanup")
+            request.speechEngine = options.engine
+            if labEngine != .standard {
+                let run = try await cleanupService.runLab(request, engine: labEngine, standard: options.cleanupEngine,
+                    standardEnabled: options.cleanupEnabled, timeout: options.cleanupTimeoutSeconds,
+                    source: previous == nil ? "Dictation cleanup" : "History retry cleanup")
+                processing = run.result
+                labStages = run.stages
+            } else {
+                processing = try await speculative?.finish(matching: request)
+                if let processing { debugging.promptStore.record(processing) }
+                else {
+                    processing = try await cleanupService.run(request, engine: options.cleanupEngine,
+                        timeout: options.cleanupTimeoutSeconds, source: previous == nil ? "Dictation cleanup" : "History retry cleanup")
+                }
             }
             try check(id)
             text = processing?.text ?? original
@@ -1336,14 +1358,14 @@ public final class StudioSession {
                 averageDB: previous.averageDB, peakDB: previous.peakDB, input: previous.input,
                 savedURL: previous.savedURL, engine: options.engine,
                 model: modelLabel(options), prompt: previous.prompt,
-                samples: samples, outcome: .completed, rawTranscript: options.cleanupEnabled || snippet != nil ? original : nil,
+                samples: samples, outcome: .completed, rawTranscript: cleansUp || snippet != nil ? original : nil,
                 cleanupResult: processing, snippetName: snippet?.snippet.title, transcriptionSeconds: latency)
             let stored = try historyStore.save(run)
             if let index = runs.firstIndex(where: { $0.id == id }) { runs[index] = stored }
         } else {
             let run = archive(id: id, date: date, text: text, samples: samples, statistics: statistics,
                           latency: latency + Self.seconds(since: started), input: input, options: options, prompt: prompt,
-                          outcome: .completed, rawText: options.cleanupEnabled || snippet != nil ? original : nil,
+                          outcome: .completed, rawText: cleansUp || snippet != nil ? original : nil,
                           cleanupResult: processing, snippetName: snippet?.snippet.title, transcriptionSeconds: latency)
             runs.insert(run, at: 0)
         }
@@ -1383,6 +1405,11 @@ public final class StudioSession {
         isPasting = false
         // Keep the indicator processing until publication and the paste handoff finish.
         phase = .idle
+        if options.labsEnabled, previous == nil, snippet == nil, !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            recordLabsCleanup(processing ?? CleanupResult(id: id, provider: "none", rawText: original, text: original, outcome: .unchanged,
+                elapsedSeconds: 0, preparationSeconds: nil, memoryRevision: 0, reason: nil),
+                stages: labStages, engine: labEngine, language: options.language, source: .dictation)
+        }
         if runsActions, previous == nil, settings.collectsTrainingData {
             labs.collect(TrainingCapture(samples: samples, duration: statistics.duration, rawTranscript: original,
                                          insertedText: snippet == nil ? text : nil, language: options.language,

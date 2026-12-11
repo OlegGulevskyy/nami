@@ -14,10 +14,11 @@ public struct LabsSettings: Codable, Equatable, Sendable {
     public var speakers = LabsSettings.defaultSpeakers
     public var sync = true
     public var server = LabsSettings.defaultServer
+    public var cleanupEngine = LabsCleanupEngine.standard
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case collect, observeCorrections, speaker, speakers, sync, server }
+    private enum CodingKeys: String, CodingKey { case collect, observeCorrections, speaker, speakers, sync, server, cleanupEngine }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -32,6 +33,7 @@ public struct LabsSettings: Codable, Equatable, Sendable {
         sync = try values.decodeIfPresent(Bool.self, forKey: .sync) ?? true
         let address = (try values.decodeIfPresent(String.self, forKey: .server) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         server = address.isEmpty ? Self.defaultServer : address
+        cleanupEngine = try values.decodeIfPresent(LabsCleanupEngine.self, forKey: .cleanupEngine) ?? .standard
     }
 
     public mutating func addSpeaker(_ name: String) {
