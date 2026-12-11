@@ -25,66 +25,104 @@ private func temporaryFolder() throws -> URL {
     CleanupService(processors: [.qwen: qwen], modelsRoot: root, labProcessors: labs)
 }
 
-@Test func labsCleanupEngineIsStandardUnlessChosen() throws {
+@Test func labsPrePassIsOffUnlessChosen() throws {
     let project = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: project) }
-    #expect(try StudioSettings.load(project: project).labs.cleanupEngine == .standard)
-    try Data(#"{"studio": {"labsEnabled": true, "labs": {"cleanupEngine": "hexThenSpokenly"}}}"#.utf8)
-        .write(to: project.appendingPathComponent("nami.json"))
+    let file = project.appendingPathComponent("nami.json")
+    #expect(try StudioSettings.load(project: project).labs.cleanupPrePass == .off)
+    try Data(#"{"studio": {"labsEnabled": true, "labs": {"cleanupPrePass": "hexThenSpokenly"}}}"#.utf8).write(to: file)
     var settings = try StudioSettings.load(project: project)
-    #expect(settings.labs.cleanupEngine == .hexThenSpokenly && StudioSession.labsCleanupEngine(settings) == .hexThenSpokenly)
+    #expect(settings.labs.cleanupPrePass == .hexThenSpokenly && StudioSession.labsPrePass(settings) == .hexThenSpokenly)
     settings.labsEnabled = false
-    #expect(StudioSession.labsCleanupEngine(settings) == .standard)
-    settings.labs.cleanupEngine = .spokenly
+    #expect(StudioSession.labsPrePass(settings) == .off)
+    settings.labs.cleanupPrePass = .spokenly
     try settings.save(project: project)
-    #expect(try StudioSettings.load(project: project).labs.cleanupEngine == .spokenly)
-    try Data(#"{"studio": {"labs": {"cleanupEngine": "retired-engine", "speaker": "Anna"}}}"#.utf8)
-        .write(to: project.appendingPathComponent("nami.json"))
-    let older = try StudioSettings.load(project: project)
-    #expect(older.labs.cleanupEngine == .standard && older.labs.speaker == "Anna")
-    #expect(LabsCleanupEngine.hexThenStandard.title(standard: "Groq") == "Hex → Groq")
+    #expect(try StudioSettings.load(project: project).labs.cleanupPrePass == .spokenly)
+    #expect(String(decoding: try Data(contentsOf: file), as: UTF8.self).contains("cleanupPrePass"))
+
+    let older: [(String, CleanupPrePass)] = [("hexThenSpokenly", .hexThenSpokenly), ("spokenly", .spokenly),
+                                             ("hexThenStandard", .hex), ("standard", .off), ("retired-engine", .off)]
+    for (engine, prePass) in older {
+        try Data(#"{"studio": {"labs": {"cleanupEngine": "\#(engine)", "speaker": "Anna"}}}"#.utf8).write(to: file)
+        let loaded = try StudioSettings.load(project: project)
+        #expect(loaded.labs.cleanupPrePass == prePass && loaded.labs.speaker == "Anna")
+    }
+    #expect(CleanupPrePass.hex.title(then: "Groq") == "Hex → Groq" && CleanupPrePass.off.title(then: "Groq") == "Groq")
+    #expect(CleanupPrePass.hexThenSpokenly.title(then: nil) == "Hex → Spokenly" && CleanupPrePass.off.title(then: nil) == "No cleanup")
 }
 
-@Test @MainActor func labRunChainsHexIntoTheNextStage() async throws {
+@Test @MainActor func prePassFeedsTheSettingsCleanup() async throws {
     let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
     let cleanup = service(root)
     #expect(cleanup.labInstalled == [.hex, .spokenly])
     let request = CleanupRequest(rawText: "um send the report to maria by friday", language: "en")
+    func run(_ prePass: CleanupPrePass, cleanupOn: Bool = true) async throws -> CleanupService.LabRun {
+        try await cleanup.runLab(request, prePass: prePass, standard: .qwen, standardEnabled: cleanupOn, timeout: 5, source: "Test")
+    }
 
-    let both = try await cleanup.runLab(request, engine: .hexThenSpokenly, standard: .qwen, standardEnabled: true, timeout: 5, source: "Test")
-    #expect(both.result.text == "Send the report to maria by friday.")
-    #expect(both.result.outcome == .cleaned && both.result.provider == "hex → spokenly" && both.result.reason == nil)
-    #expect(both.stages.map(\.text) == ["send the report to maria by friday", "Send the report to maria by friday."])
+    let both = try await run(.hexThenSpokenly)
+    #expect(both.stages.map(\.text) == ["send the report to maria by friday", "Send the report to maria by friday.",
+                                         "Send the report to maria by friday.!"])
+    #expect(both.result.text == "Send the report to maria by friday.!" && both.result.rawText == request.rawText)
+    #expect(both.result.outcome == .cleaned && both.result.provider == "hex → spokenly → qwen" && both.result.reason == nil)
 
-    let groq = try await cleanup.runLab(request, engine: .hexThenStandard, standard: .qwen, standardEnabled: true, timeout: 5, source: "Test")
-    #expect(groq.result.text == "send the report to maria by friday!" && groq.result.provider == "hex → qwen")
-    let off = try await cleanup.runLab(request, engine: .hexThenStandard, standard: .qwen, standardEnabled: false, timeout: 5, source: "Test")
-    #expect(off.result.text == "send the report to maria by friday" && off.stages.count == 1)
-    let alone = try await cleanup.runLab(request, engine: .spokenly, standard: .qwen, standardEnabled: true, timeout: 5, source: "Test")
-    #expect(alone.result.text == "Um send the report to maria by friday." && alone.stages.count == 1)
+    let hexFirst = try await run(.hex)
+    #expect(hexFirst.result.text == "send the report to maria by friday!" && hexFirst.result.provider == "hex → qwen")
+    let spokenlyFirst = try await run(.spokenly)
+    #expect(spokenlyFirst.result.text == "Um send the report to maria by friday.!" && spokenlyFirst.stages.count == 2)
+    let none = try await run(.off)
+    #expect(none.result.text == "um send the report to maria by friday!" && none.result.provider == "qwen")
+
+    let cleanupOff = try await run(.hex, cleanupOn: false)
+    #expect(cleanupOff.result.text == "send the report to maria by friday" && cleanupOff.stages.count == 1)
+    #expect(cleanupOff.result.outcome == .cleaned && cleanupOff.result.provider == "hex")
 }
 
-@Test @MainActor func aFailedLabStagePassesItsInputOn() async throws {
-    let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
-    let offline = FakeCleanup(identifier: "spokenly") { _ in throw CleanupFailure.unavailable("Spokenly is offline.") }
-    let request = CleanupRequest(rawText: "um what is the capital of france and why is it called that", language: "en")
-    let failed = try await service(root, labs: [.hex: hex, .spokenly: offline])
-        .runLab(request, engine: .hexThenSpokenly, standard: .qwen, standardEnabled: true, timeout: 5, source: "Test")
-    #expect(failed.result.text == "what is the capital of france and why is it called that")
-    #expect(failed.result.outcome == .cleaned && failed.result.reason == "Spokenly is offline.")
-    #expect(failed.stages.map(\.outcome) == ["cleaned", "unavailable"])
+private struct SlowCleanup: TextProcessor {
+    let identifier = "qwen"
+    func prepare() async throws {}
+    func process(_ request: CleanupRequest) async throws -> String {
+        try await Task.sleep(for: .seconds(10))
+        return request.rawText
+    }
+}
 
-    let answers = FakeCleanup(identifier: "spokenly") { _ in "Paris." }
-    let rejected = try await service(root, labs: [.hex: hex, .spokenly: answers])
-        .runLab(request, engine: .hexThenSpokenly, standard: .qwen, standardEnabled: true, timeout: 5, source: "Test")
-    #expect(rejected.result.text == "what is the capital of france and why is it called that")
-    #expect(rejected.stages.last?.outcome == "invalidOutput")
+@Test @MainActor func aFailedSettingsCleanupPastesThePrePass() async throws {
+    let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
+    let request = CleanupRequest(rawText: "um what is the capital of france and why is it called that", language: "en")
+    let prePassed = "what is the capital of france and why is it called that"
+    let offline = FakeCleanup(identifier: "qwen") { _ in throw CleanupFailure.unavailable("Groq is offline.") }
+    let down = CleanupService(processors: [.qwen: offline], modelsRoot: root, labProcessors: [.hex: hex, .spokenly: spokenly])
+    let failed = try await down.runLab(request, prePass: .hex, standard: .qwen, standardEnabled: true, timeout: 5, source: "Test")
+    #expect(failed.result.text == prePassed && failed.result.outcome == .cleaned && failed.result.succeeded)
+    #expect(failed.stages.map(\.outcome) == ["cleaned", "unavailable"] && failed.result.reason?.contains("offline") == true)
+
+    let slow = CleanupService(processors: [.qwen: SlowCleanup()], modelsRoot: root, labProcessors: [.hex: hex, .spokenly: spokenly])
+    let late = try await slow.runLab(request, prePass: .hex, standard: .qwen, standardEnabled: true, timeout: 0.2, source: "Test")
+    #expect(late.result.text == prePassed && late.stages.map(\.outcome) == ["cleaned", "timedOut"])
+
+    let answers = FakeCleanup(identifier: "qwen") { _ in "Paris." }
+    let answered = try await CleanupService(processors: [.qwen: answers], modelsRoot: root, labProcessors: [.hex: hex])
+        .runLab(request, prePass: .hex, standard: .qwen, standardEnabled: true, timeout: 5, source: "Test")
+    #expect(answered.result.text == prePassed && answered.stages.last?.outcome == "invalidOutput")
 
     let missing = service(root, labs: [.hex: hex])
     #expect(missing.labInstalled == [.hex])
-    let partial = try await missing.runLab(request, engine: .hexThenSpokenly, standard: .qwen, standardEnabled: true,
+    let partial = try await missing.runLab(request, prePass: .hexThenSpokenly, standard: .qwen, standardEnabled: true,
                                            timeout: 5, source: "Test")
-    #expect(partial.result.text == "what is the capital of france and why is it called that")
-    #expect(partial.stages.last?.outcome == "unavailable" && partial.result.reason?.contains("Download") == true)
+    #expect(partial.result.text == prePassed + "!")
+    #expect(partial.stages.map(\.outcome) == ["cleaned", "unavailable", "cleaned"] && partial.result.reason?.contains("Download") == true)
+}
+
+@Test @MainActor func theChainIsCheckedAgainstTheRawTranscript() async throws {
+    let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
+    func firstWords(_ identifier: String, _ count: Int) -> FakeCleanup {
+        FakeCleanup(identifier: identifier) { $0.split(separator: " ").prefix(count).joined(separator: " ") }
+    }
+    let cleanup = CleanupService(processors: [.qwen: firstWords("qwen", 3)], modelsRoot: root, labProcessors: [.hex: firstWords("hex", 6)])
+    let request = CleanupRequest(rawText: "please send the quarterly report to maria by next friday", language: "en")
+    let run = try await cleanup.runLab(request, prePass: .hex, standard: .qwen, standardEnabled: true, timeout: 5, source: "Test")
+    #expect(run.stages.map(\.outcome) == ["cleaned", "cleaned"] && run.stages.last?.text == "please send the")
+    #expect(run.result.outcome == .invalidOutput && run.result.text == request.rawText && run.result.rejectedText == "please send the")
 }
 
 @Test @MainActor func cleanupLogSurvivesReopeningAndSummarizesDictations() async throws {
@@ -176,7 +214,7 @@ private func temporaryFolder() throws -> URL {
     var pasted: [String] = []
     var session: StudioSession!
 
-    init() throws {
+    init(cleanup: any TextProcessor = qwen, labs: [LabsCleanupModel: any TextProcessor] = [.hex: hex, .spokenly: spokenly]) throws {
         project = try temporaryFolder()
         session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"),
             permissions: StudioPermissions(microphoneStatus: { .authorized }, inputMonitoringStatus: { true },
@@ -184,7 +222,7 @@ private func temporaryFolder() throws -> URL {
                                            requestMicrophone: { false }, requestInputMonitoring: { false }, openSettings: { _ in false }),
             pastePreparer: { [unowned self] in { [unowned self] text, _ in self.pasted.append(text); return .sent } },
             engineBuilder: { [unowned self] _ in self.engine }, dictationKeyStore: .unavailable,
-            cleanupProcessors: [.qwen: qwen], labsCleanupProcessors: [.hex: hex, .spokenly: spokenly],
+            cleanupProcessors: [.qwen: cleanup], labsCleanupProcessors: labs,
             modelDirectory: project.appendingPathComponent("Models"),
             captureBuilder: { [unowned self] _ in self.capture }, clipboardWriter: { _ in true })
         session.settings.cleanupTimeoutSeconds = 5
@@ -215,22 +253,46 @@ private func temporaryFolder() throws -> URL {
     deinit { try? FileManager.default.removeItem(at: project) }
 }
 
-@Test @MainActor func labsEngineCleansDictationAndLogsIt() async throws {
+@Test @MainActor func prePassThenSettingsCleanupCleansDictationAndLogsIt() async throws {
     let harness = try DictationHarness()
     harness.session.settings.labsEnabled = true
-    harness.session.settings.labs.cleanupEngine = .hexThenSpokenly
-    #expect(!harness.session.settings.cleanupEnabled)
+    harness.session.settings.labs.cleanupPrePass = .hexThenSpokenly
+    harness.session.settings.cleanupEngine = .qwen
+    harness.session.settings.cleanupEnabled = true
     try await harness.dictate()
-    #expect(harness.pasted == ["Please call dolphin at noon today."])
+    #expect(harness.pasted == ["Please call dolphin at noon today.!"])
     let run = try #require(harness.session.runs.first)
-    #expect(run.rawTranscript == "um please call dolphin at noon today" && run.cleanupResult?.provider == "hex → spokenly")
+    #expect(run.rawTranscript == "um please call dolphin at noon today" && run.cleanupResult?.provider == "hex → spokenly → qwen")
     let entry = try #require(await harness.logged().first)
-    #expect(entry.source == .dictation && entry.engine == "Hex → Spokenly" && entry.language == "en")
-    #expect(entry.raw == "um please call dolphin at noon today" && entry.cleaned == "Please call dolphin at noon today.")
-    #expect(entry.stages.map(\.provider) == ["hex", "spokenly"])
+    #expect(entry.source == .dictation && entry.engine == "Hex → Spokenly → Local Qwen" && entry.language == "en")
+    #expect(entry.raw == "um please call dolphin at noon today" && entry.cleaned == "Please call dolphin at noon today.!")
+    #expect(entry.stages.map(\.provider) == ["hex", "spokenly", "qwen"])
 }
 
-@Test @MainActor func labsOnWithTheSettingsCleanupLogsWhatRan() async throws {
+@Test @MainActor func prePassAloneCleansWhenCleanupIsOff() async throws {
+    let harness = try DictationHarness()
+    harness.session.settings.labsEnabled = true
+    harness.session.settings.labs.cleanupPrePass = .hex
+    #expect(!harness.session.settings.cleanupEnabled)
+    try await harness.dictate()
+    #expect(harness.pasted == ["please call dolphin at noon today"])
+    #expect(harness.session.runs.first?.cleanupResult?.provider == "hex")
+    #expect(await harness.logged().first?.engine == "Hex")
+}
+
+@Test @MainActor func aFailedSettingsCleanupPastesThePrePassedDictation() async throws {
+    let harness = try DictationHarness(cleanup: FakeCleanup(identifier: "qwen") { _ in throw CleanupFailure.unavailable("Offline.") })
+    harness.session.settings.labsEnabled = true
+    harness.session.settings.labs.cleanupPrePass = .hex
+    harness.session.settings.cleanupEngine = .qwen
+    harness.session.settings.cleanupEnabled = true
+    try await harness.dictate()
+    #expect(harness.pasted == ["please call dolphin at noon today"])
+    #expect(harness.session.status.contains("pasted with fillers removed"))
+    #expect(harness.session.runs.first?.rawTranscript == "um please call dolphin at noon today")
+}
+
+@Test @MainActor func labsOnWithoutAPrePassLogsTheSettingsCleanup() async throws {
     let harness = try DictationHarness()
     harness.session.settings.labsEnabled = true
     try await harness.dictate()
@@ -243,9 +305,9 @@ private func temporaryFolder() throws -> URL {
     #expect(entries.map(\.cleaned) == ["um please call dolphin at noon today", "um please call dolphin at noon today!"])
 }
 
-@Test @MainActor func labsOffIgnoresTheLabsEngineAndLogsNothing() async throws {
+@Test @MainActor func labsOffIgnoresThePrePassAndLogsNothing() async throws {
     let harness = try DictationHarness()
-    harness.session.settings.labs.cleanupEngine = .spokenly
+    harness.session.settings.labs.cleanupPrePass = .spokenly
     harness.session.settings.cleanupEngine = .qwen
     harness.session.settings.cleanupEnabled = true
     try await harness.dictate()
@@ -255,16 +317,32 @@ private func temporaryFolder() throws -> URL {
     #expect(!FileManager.default.fileExists(atPath: harness.session.labsCleanup.logURL.path))
 }
 
-@Test @MainActor func labsEnginesNeedTheirModels() throws {
-    let harness = try DictationHarness()
-    #expect(harness.session.labsCleanupReady(.spokenly) && harness.session.labsCleanupReady(.hexThenSpokenly))
-    #expect(!harness.session.labsCleanupReady(.hexThenStandard))
+@Test @MainActor func prePassesNeedTheirModels() throws {
+    let harness = try DictationHarness(labs: [.hex: hex])
+    #expect(harness.session.labsCleanupReady(.off) && harness.session.labsCleanupReady(.hex))
+    #expect(!harness.session.labsCleanupReady(.spokenly) && !harness.session.labsCleanupReady(.hexThenSpokenly))
+    #expect(harness.session.standardCleanupTitle == nil && harness.session.labsCleanupTitle(.hex) == "Hex")
     harness.session.settings.cleanupEngine = .qwen
     harness.session.settings.cleanupEnabled = true
-    #expect(harness.session.labsCleanupReady(.hexThenStandard))
-    #expect(harness.session.labsCleanupTitle(.hexThenStandard) == "Hex → Local Qwen")
+    #expect(harness.session.labsCleanupTitle(.hex) == "Hex → Local Qwen" && harness.session.labsCleanupTitle(.off) == "Local Qwen")
 
     let root = try temporaryFolder(); defer { try? FileManager.default.removeItem(at: root) }
     let bare = CleanupService(processors: [:], modelsRoot: root)
     #expect(bare.labInstalled.isEmpty && !bare.labDownloading)
+}
+
+@Test @MainActor func compareShowsEachStepOfAChain() async throws {
+    let harness = try DictationHarness()
+    harness.session.settings.labsEnabled = true
+    harness.session.settings.cleanupEngine = .qwen
+    harness.session.settings.cleanupEnabled = true
+    let source = LabsCleanupLab.Source(id: UUID(), date: Date(), text: "um send it to maria", language: "en", origin: "History",
+                                       speechEngine: "fast")
+    await harness.session.compareCleanup(source, prePasses: [.off, .hex, .hexThenSpokenly])
+    let results = harness.session.labsCleanup.results
+    #expect(results[.off]?.text == "um send it to maria!" && results[.off]?.steps.isEmpty == true)
+    #expect(results[.hex]?.text == "send it to maria!" && results[.hex]?.steps.map(\.title) == ["Hex", "Local Qwen"])
+    #expect(results[.hexThenSpokenly]?.text == "Send it to maria.!")
+    #expect(results[.hexThenSpokenly]?.steps.map(\.title) == ["Hex", "Spokenly", "Local Qwen"])
+    #expect(harness.session.labsCleanup.running == nil)
 }

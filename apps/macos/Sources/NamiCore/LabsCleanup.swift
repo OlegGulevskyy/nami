@@ -1,28 +1,34 @@
 import Foundation
 
-/// The cleanup engine chosen in Labs. `standard` is the cleanup chosen in Settings.
-public enum LabsCleanupEngine: String, Codable, CaseIterable, Sendable, Identifiable {
-    case standard, hexThenStandard, hex, spokenly, hexThenSpokenly
+/// Local filler and self-correction removal that runs in Labs before the cleanup chosen in Settings.
+public enum CleanupPrePass: String, Codable, CaseIterable, Sendable, Identifiable {
+    case off, hex, spokenly, hexThenSpokenly
 
     public var id: String { rawValue }
-    public var usesHex: Bool { self == .hex || self == .hexThenStandard || self == .hexThenSpokenly }
+    public var usesHex: Bool { self == .hex || self == .hexThenSpokenly }
     public var usesSpokenly: Bool { self == .spokenly || self == .hexThenSpokenly }
-    public var usesStandard: Bool { self == .standard || self == .hexThenStandard }
-    /// Runs even when cleanup is off in Settings, because it needs nothing from Settings.
-    public var isLocal: Bool { self == .hex || self == .spokenly || self == .hexThenSpokenly }
 
-    public func title(standard: String) -> String {
+    public var title: String {
         switch self {
-        case .standard: standard
-        case .hexThenStandard: "Hex → \(standard)"
+        case .off: "None"
         case .hex: "Hex"
         case .spokenly: "Spokenly"
         case .hexThenSpokenly: "Hex → Spokenly"
         }
     }
 
+    /// The whole chain, such as "Spokenly → Groq"; `cleanup` is nil when cleanup is off in Settings.
+    public func title(then cleanup: String?) -> String {
+        guard self != .off else { return cleanup ?? "No cleanup" }
+        return cleanup.map { "\(title) → \($0)" } ?? title
+    }
+
     public init(from decoder: Decoder) throws {
-        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .standard
+        let value = try decoder.singleValueContainer().decode(String.self)
+        switch value {
+        case "hexThenStandard": self = .hex
+        default: self = Self(rawValue: value) ?? .off
+        }
     }
 }
 

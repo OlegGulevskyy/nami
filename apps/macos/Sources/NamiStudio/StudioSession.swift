@@ -574,7 +574,7 @@ public final class StudioSession {
             // Groq translates what was said; nothing is cleaned up, quoted or pasted until Insert.
             configured.pasteWhenFinished = false
             configured.cleanupEnabled = false
-            configured.labs.cleanupEngine = .standard
+            configured.labs.cleanupPrePass = .off
             configured.quoteHighlights = false
             translation.warm()
             commandCenter.dismissCard()
@@ -582,7 +582,7 @@ public final class StudioSession {
             // A command is carried out, never pasted, cleaned up, or quoted.
             configured.pasteWhenFinished = false
             configured.cleanupEnabled = false
-            configured.labs.cleanupEngine = .standard
+            configured.labs.cleanupPrePass = .off
             configured.quoteHighlights = false
             refreshActionsIfChanged()
             commandCenter.prepare(actions: actions.actions)
@@ -602,7 +602,7 @@ public final class StudioSession {
             var samples: [Float] = []
             var stats = AudioStatistics()
             var rawText: String?
-            let speculative = options.cleanupEnabled && options.engine == "fast" && Self.labsCleanupEngine(options) == .standard
+            let speculative = options.cleanupEnabled && options.engine == "fast" && Self.labsPrePass(options) == .off
                 ? self.cleanupService.speculation(
                 id: id, language: options.language,
                 memory: options.cleanupUseMemory ? self.debugging.cleanupLab.memory : CleanupMemory(),
@@ -1302,10 +1302,10 @@ public final class StudioSession {
         let original = text
         var text = text
         var processing: CleanupResult?
-        let labEngine = Self.labsCleanupEngine(options)
+        let prePass = Self.labsPrePass(options)
         var labStages: [CleanupLogEntry.Stage] = []
-        // Labs engines on this Mac run even with cleanup off in Settings.
-        let cleansUp = options.cleanupEnabled || labEngine.usesHex || labEngine.usesSpokenly
+        // The Labs pre-pass runs even with cleanup off in Settings.
+        let cleansUp = options.cleanupEnabled || prePass != .off
         // A snippet replaces the dictation with the user's own text, so cleanup must not rewrite it.
         refreshSnippetsIfChanged()
         let snippet = snippets.expand(original)
@@ -1325,8 +1325,8 @@ public final class StudioSession {
             request.screenContext = screenContext
             request.vocabulary = VocabularyList.parse(options.vocabulary)
             request.speechEngine = options.engine
-            if labEngine != .standard {
-                let run = try await cleanupService.runLab(request, engine: labEngine, standard: options.cleanupEngine,
+            if prePass != .off {
+                let run = try await cleanupService.runLab(request, prePass: prePass, standard: options.cleanupEngine,
                     standardEnabled: options.cleanupEnabled, timeout: options.cleanupTimeoutSeconds,
                     source: previous == nil ? "Dictation cleanup" : "History retry cleanup")
                 processing = run.result
@@ -1399,6 +1399,9 @@ public final class StudioSession {
             }
         }
         if let processing, !processing.succeeded { status += " Cleanup skipped; original text kept." }
+        else if options.cleanupEnabled, let processing, let last = labStages.last, !["cleaned", "unchanged"].contains(last.outcome) {
+            status += processing.outcome == .cleaned ? " Cleanup skipped; pasted with fillers removed." : " Cleanup skipped; original text kept."
+        }
         if let quoting { status += Self.quotingStatus(quoting) }
         if let snippet { status += " Used snippet “\(snippet.snippet.title)”." }
         else if snippets.mentionsTrigger(original) { status += " No snippet matched, so your words were kept as said." }
@@ -1408,7 +1411,7 @@ public final class StudioSession {
         if options.labsEnabled, previous == nil, snippet == nil, !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             recordLabsCleanup(processing ?? CleanupResult(id: id, provider: "none", rawText: original, text: original, outcome: .unchanged,
                 elapsedSeconds: 0, preparationSeconds: nil, memoryRevision: 0, reason: nil),
-                stages: labStages, engine: labEngine, language: options.language, source: .dictation)
+                stages: labStages, prePass: prePass, language: options.language, source: .dictation)
         }
         if runsActions, previous == nil, settings.collectsTrainingData {
             labs.collect(TrainingCapture(samples: samples, duration: statistics.duration, rawTranscript: original,

@@ -14,11 +14,11 @@ public struct LabsSettings: Codable, Equatable, Sendable {
     public var speakers = LabsSettings.defaultSpeakers
     public var sync = true
     public var server = LabsSettings.defaultServer
-    public var cleanupEngine = LabsCleanupEngine.standard
+    public var cleanupPrePass = CleanupPrePass.off
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case collect, observeCorrections, speaker, speakers, sync, server, cleanupEngine }
+    private enum CodingKeys: String, CodingKey { case collect, observeCorrections, speaker, speakers, sync, server, cleanupPrePass, cleanupEngine }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -33,7 +33,19 @@ public struct LabsSettings: Codable, Equatable, Sendable {
         sync = try values.decodeIfPresent(Bool.self, forKey: .sync) ?? true
         let address = (try values.decodeIfPresent(String.self, forKey: .server) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         server = address.isEmpty ? Self.defaultServer : address
-        cleanupEngine = try values.decodeIfPresent(LabsCleanupEngine.self, forKey: .cleanupEngine) ?? .standard
+        cleanupPrePass = try values.decodeIfPresent(CleanupPrePass.self, forKey: .cleanupPrePass)
+            ?? values.decodeIfPresent(CleanupPrePass.self, forKey: .cleanupEngine) ?? .off
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(collect, forKey: .collect)
+        try values.encode(observeCorrections, forKey: .observeCorrections)
+        try values.encode(speaker, forKey: .speaker)
+        try values.encode(speakers, forKey: .speakers)
+        try values.encode(sync, forKey: .sync)
+        try values.encode(server, forKey: .server)
+        try values.encode(cleanupPrePass, forKey: .cleanupPrePass)
     }
 
     public mutating func addSpeaker(_ name: String) {

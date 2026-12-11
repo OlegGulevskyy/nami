@@ -13,7 +13,7 @@ struct LabsCleanupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: StudioStyle.sectionSpacing) {
-            engineSection
+            cleanupSection
             compareSection
             if !lab.summary.rows.isEmpty { logSection }
             if let error = service.labError ?? lab.errorMessage {
@@ -38,24 +38,25 @@ struct LabsCleanupView: View {
         }
     }
 
-    private var engineSection: some View {
-        let chosen = session.settings.labs.cleanupEngine
-        return StudioSection("Cleanup engine") {
+    private var cleanupSection: some View {
+        let chosen = session.settings.labs.cleanupPrePass
+        return StudioSection("Cleanup") {
             StudioCard {
-                StudioRow(icon: "wand.and.stars", title: "Dictation cleanup") {
-                    StudioMenu(value: session.labsCleanupTitle(chosen)) {
-                        ForEach(LabsCleanupEngine.allCases) { engine in
+                StudioRow(icon: "wand.and.stars", title: "Filler removal") {
+                    StudioMenu(value: chosen.title) {
+                        ForEach(CleanupPrePass.allCases) { prePass in
                             Button {
-                                session.settings.labs.cleanupEngine = engine
+                                session.settings.labs.cleanupPrePass = prePass
                             } label: {
-                                if chosen == engine { Label(session.labsCleanupTitle(engine), systemImage: "checkmark") }
-                                else { Text(session.labsCleanupTitle(engine)) }
+                                if chosen == prePass { Label(prePass.title, systemImage: "checkmark") } else { Text(prePass.title) }
                             }
-                            .disabled(!session.labsCleanupReady(engine))
+                            .disabled(!session.labsCleanupReady(prePass))
                         }
                     }
-                    .accessibilityLabel("Dictation cleanup: \(session.labsCleanupTitle(chosen))")
+                    .accessibilityLabel("Filler removal: \(chosen.title)")
                 }
+                StudioRow(icon: "text.badge.checkmark", "Then",
+                          value: "\(session.standardCleanupTitle ?? "No cleanup") · set in Models")
                 ForEach(LabsCleanupModel.allCases) { modelRow($0) }
             }
         }
@@ -84,8 +85,8 @@ struct LabsCleanupView: View {
         }
     }
 
-    private var compareEngines: [LabsCleanupEngine] {
-        LabsCleanupEngine.allCases.filter { session.labsCleanupReady($0) && ($0 != .standard || session.cleanupMode != .off) }
+    private var comparePrePasses: [CleanupPrePass] {
+        CleanupPrePass.allCases.filter { session.labsCleanupReady($0) && ($0 != .off || session.cleanupMode != .off) }
     }
 
     private var compareSection: some View {
@@ -107,7 +108,7 @@ struct LabsCleanupView: View {
                     .padding(.horizontal, StudioStyle.rowPadding).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .cardRow()
-                    ForEach(compareEngines) { resultRow($0, source: source) }
+                    ForEach(comparePrePasses) { resultRow($0, source: source) }
                     HStack(spacing: 6) {
                         Button { sourceIndex = max(0, index - 1) } label: { Image(systemName: "chevron.left") }
                             .buttonStyle(.studioIcon).disabled(index == 0)
@@ -117,10 +118,10 @@ struct LabsCleanupView: View {
                             .help("Older").accessibilityLabel("Older dictation")
                         Spacer(minLength: 8)
                         Button(lab.running == nil ? "Run all" : "Running…") {
-                            Task { await session.compareCleanup(source, engines: compareEngines) }
+                            Task { await session.compareCleanup(source, prePasses: comparePrePasses) }
                         }
                         .buttonStyle(.studioPrimary)
-                        .disabled(lab.running != nil || compareEngines.isEmpty || session.phase.busy)
+                        .disabled(lab.running != nil || comparePrePasses.isEmpty || session.phase.busy)
                     }
                     .padding(.horizontal, StudioStyle.rowPadding).padding(.vertical, 8)
                     .cardRow()
@@ -131,16 +132,21 @@ struct LabsCleanupView: View {
         }
     }
 
-    private func resultRow(_ engine: LabsCleanupEngine, source: LabsCleanupLab.Source) -> some View {
-        let result = lab.comparedSourceID == source.id ? lab.results[engine] : nil
+    private func resultRow(_ prePass: CleanupPrePass, source: LabsCleanupLab.Source) -> some View {
+        let result = lab.comparedSourceID == source.id ? lab.results[prePass] : nil
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(session.labsCleanupTitle(engine)).font(.geist(13, .medium)).foregroundStyle(StudioStyle.ink)
+                Text(session.labsCleanupTitle(prePass)).font(.geist(13, .medium)).foregroundStyle(StudioStyle.ink)
                 Spacer(minLength: 8)
-                if lab.running == engine, lab.comparedSourceID == source.id {
+                if lab.running == prePass, lab.comparedSourceID == source.id {
                     ProgressView().controlSize(.small)
                 } else if let result {
-                    Text(Self.duration(result.seconds)).font(.geistMono(12)).foregroundStyle(StudioStyle.quiet)
+                    if !result.steps.isEmpty {
+                        Text(result.steps.map { "\($0.title) \(Self.duration($0.seconds))" }.joined(separator: " + "))
+                            .font(.geistMono(12)).foregroundStyle(StudioStyle.quiet).lineLimit(1)
+                        Text("=").font(.geistMono(12)).foregroundStyle(StudioStyle.quiet)
+                    }
+                    Text(Self.duration(result.seconds)).font(.geistMono(12)).foregroundStyle(StudioStyle.ink)
                 }
             }
             if let result {

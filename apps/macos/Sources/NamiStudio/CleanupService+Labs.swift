@@ -85,11 +85,11 @@ extension CleanupService {
     }
 
     /// Loads the chosen Labs models while the user speaks. Missing models never download.
-    func prewarmLab(_ engine: LabsCleanupEngine) {
+    func prewarmLab(_ prePass: CleanupPrePass) {
         refreshLabAvailability()
         guard labWarm == nil else { return }
         let processors = LabsCleanupModel.allCases.filter {
-            ($0 == .hex ? engine.usesHex : engine.usesSpokenly) && labInstalled.contains($0) && !labRemoving.contains($0)
+            ($0 == .hex ? prePass.usesHex : prePass.usesSpokenly) && labInstalled.contains($0) && !labRemoving.contains($0)
         }.compactMap { labProcessors[$0] }
         guard !processors.isEmpty else { return }
         labWarm = Task { [weak self] in
@@ -98,9 +98,14 @@ extension CleanupService {
         }
     }
 
-    /// Hex first when chosen, then Spokenly or the Settings cleanup on Hex's text. A stage that fails passes
-    /// its input on, so Hex alone still cleans up when the network or the second model is unavailable.
-    func runLab(_ request: CleanupRequest, engine: LabsCleanupEngine, standard: CleanupEngine, standardEnabled: Bool,
+    /// The Labs model that produced a stage, from its provider identifier.
+    func labModel(provider: String) -> LabsCleanupModel? {
+        LabsCleanupModel.allCases.first { labProcessors[$0]?.identifier == provider }
+    }
+
+    /// The pre-pass on this Mac, then the Settings cleanup on its text. A step that fails passes its input on,
+    /// and the result is checked against the raw transcript.
+    func runLab(_ request: CleanupRequest, prePass: CleanupPrePass, standard: CleanupEngine, standardEnabled: Bool,
                 timeout: Double, source: String) async throws -> LabRun {
         let started = ContinuousClock.now
         var request = request
@@ -117,17 +122,17 @@ extension CleanupService {
             stages.append(.init(provider: result.provider, text: result.text, outcome: result.outcome.rawValue, seconds: result.elapsedSeconds))
             if result.succeeded { text = result.text }
         }
-        if engine.usesHex { stage(try await runLabModel(.hex, request, timeout: 2)) }
-        var next = request
-        next.rawText = text
-        if engine.usesSpokenly {
-            stage(try await runLabModel(.spokenly, next, timeout: min(30, max(3, timeout))))
-        } else if engine.usesStandard, standardEnabled {
-            stage(try await run(next, engine: standard, timeout: timeout, source: source))
+        func next() -> CleanupRequest {
+            var next = request
+            next.rawText = text
+            return next
         }
+        if prePass.usesHex { stage(try await runLabModel(.hex, next(), timeout: 2)) }
+        if prePass.usesSpokenly { stage(try await runLabModel(.spokenly, next(), timeout: min(30, max(3, timeout)))) }
+        if standardEnabled { stage(try await run(next(), engine: standard, timeout: timeout, source: source)) }
         try Task.checkCancellation()
         let elapsed = started.secondsElapsed
-        let provider = results.isEmpty ? engine.rawValue : results.map(\.provider).joined(separator: " → ")
+        let provider = results.isEmpty ? "none" : results.map(\.provider).joined(separator: " → ")
         if text != request.rawText, let reason = CleanupOutput.rejectionReason(text, original: request.rawText) {
             return LabRun(result: CleanupResult(id: request.id, provider: provider, rawText: request.rawText, text: request.rawText,
                 outcome: .invalidOutput, elapsedSeconds: elapsed, preparationSeconds: nil, memoryRevision: request.memory.revision,

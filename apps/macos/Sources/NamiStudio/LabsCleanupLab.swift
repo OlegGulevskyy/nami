@@ -15,10 +15,16 @@ final class LabsCleanupLab {
     }
 
     struct Result: Equatable {
+        struct Step: Equatable {
+            var title: String
+            var seconds: Double
+        }
+
         var text: String
         var seconds: Double
         var changed: Bool
         var reason: String?
+        var steps: [Step] = []
     }
 
     nonisolated static let keptEntries = 2_000
@@ -28,8 +34,8 @@ final class LabsCleanupLab {
         didSet { summary = CleanupLogSummary(entries) }
     }
     private(set) var summary = CleanupLogSummary([])
-    private(set) var results: [LabsCleanupEngine: Result] = [:]
-    private(set) var running: LabsCleanupEngine?
+    private(set) var results: [CleanupPrePass: Result] = [:]
+    private(set) var running: CleanupPrePass?
     private(set) var comparedSourceID: UUID?
     var errorMessage: String?
     @ObservationIgnored private var loaded = false
@@ -85,11 +91,11 @@ final class LabsCleanupLab {
         comparedSourceID = source.id
     }
 
-    func setRunning(_ engine: LabsCleanupEngine?) { running = engine }
+    func setRunning(_ prePass: CleanupPrePass?) { running = prePass }
 
-    func finish(_ engine: LabsCleanupEngine, source: Source, result: Result) {
+    func finish(_ prePass: CleanupPrePass, source: Source, result: Result) {
         guard comparedSourceID == source.id else { return }
-        results[engine] = result
+        results[prePass] = result
     }
 
     nonisolated static func read(_ url: URL) -> [CleanupLogEntry] {
