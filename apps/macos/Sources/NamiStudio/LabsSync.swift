@@ -162,7 +162,7 @@ public final class LabsSync {
             needsReconcile = true
             needsSummary = true
             failures = 0
-            persist()
+            if moved || wanted { persist() }
         }
         base = url
         let enabled = wanted && url != nil && environment.transport != nil
