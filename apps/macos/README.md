@@ -318,36 +318,37 @@ The contract, under `/api/nami/labs`:
 - `GET /summary`: `totalSec`, `bySpeaker`, `byLanguage`, `bySpeakerLanguage`, `clips`,
   `readyClips`, `lastSyncAt`.
 
-### Cleanup engines
+### Filler removal before cleanup
 
-The **Cleanup** tab of the Labs page tries other ways to clean up dictation, side by side
-with the cleanup chosen in **Models**. **Dictation cleanup** picks what runs after each
-dictation while Labs is on:
+The **Cleanup** tab of the Labs page adds **Filler removal** on this Mac in front of the
+cleanup chosen in **Models** (Groq by default). Speech to text, then filler removal,
+then Groq on the shorter text, with your vocabulary, screen context and saved
+corrections as before:
 
-- the cleanup chosen in Models (the default, so nothing changes until you pick another);
-- **Hex → Groq** (or **Hex → Local Qwen**): Hex first, then the Models cleanup on its text;
-- **Hex**: Hex CleanupTagger v3.1 alone. It only deletes fillers, repeats and the words
-  you took back, and fixes punctuation and numbers, in a few milliseconds and offline. It
-  is trained on English, so other languages and mixed English/Russian or English/French
-  dictation pass through untouched;
-- **Spokenly**: Spokenly Cleanup 1 by Spokenly, a 0.6B model (8-bit MLX) that rewrites
-  dictation in English, Russian, French, German, Spanish, Chinese and Japanese. It runs on
-  this Mac and copies the transcript ahead as a draft, so it takes tens of milliseconds;
+- **None**: today's behaviour, the default.
+- **Hex**: Hex CleanupTagger v3.1. It only deletes fillers, repeats and the words you
+  took back, and fixes punctuation and numbers, in a few milliseconds. It is trained on
+  English, so other languages and mixed English/Russian or English/French dictation pass
+  through untouched.
+- **Spokenly**: Spokenly Cleanup 1 by Spokenly, a 0.6B model (8-bit MLX) that cleans up
+  English, Russian, French, German, Spanish, Chinese and Japanese. It copies the
+  transcript ahead as a draft, so it takes tens of milliseconds.
 - **Hex → Spokenly**: both.
 
-The local engines run even with cleanup off in Models. Each model downloads on request
-(30 MB and 645 MB), with progress on the page, and every file is checked against a pinned
-SHA-256. A step that fails or is rejected by the same guard as other cleanup passes its
-input on, so you never get less than the step before it produced. Deleting a model
-switches **Dictation cleanup** back to the Models cleanup. Translations and spoken
-commands are never cleaned up this way.
+Filler removal runs even with cleanup off in Models. If that cleanup is off, fails or
+times out, Nami pastes the text with fillers removed instead of the raw transcript. The
+final text is checked against the raw transcript by the same guard as other cleanup.
+Each model downloads on request (30 MB and 645 MB), with progress on the page, and every
+file is checked against a pinned SHA-256. Deleting a model sets Filler removal back to
+None. Translations and spoken commands are never cleaned up this way.
 
 While Labs is on, every dictation is logged on this Mac in
-`~/Library/Application Support/Nami/Labs/cleanup-log.jsonl`, never synced: the engine,
-each step's provider, text and time, the raw transcript and the cleaned text. **Dictations**
-sums it up per engine (count, median time, share edited). **Compare** replays a past raw
-transcript, from history or a Labs clip, through every ready engine in turn and shows the
-results with their times.
+`~/Library/Application Support/Nami/Labs/cleanup-log.jsonl`, never synced: what ran,
+each step's provider, text and time, the raw transcript and the cleaned text.
+**Dictations** sums it up per chain (count, median time, share edited). **Compare** replays
+a past raw transcript, from history or a Labs clip, through Groq alone and with each
+installed filler removal (Hex → Groq, Spokenly → Groq, Hex → Spokenly → Groq), one at a
+time, and shows each step's time.
 
 See [the Labs cleanup benchmark](evaluation/cleanup/labs-engines.md) for latency and
 EN/RU/FR results on an M4. Hex's decoder is adapted from

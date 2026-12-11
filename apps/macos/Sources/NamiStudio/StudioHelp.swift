@@ -56,9 +56,9 @@ extension StudioView.Page {
             "Auto-observe reads the text field again when you leave it, or after a minute, through Accessibility. Small fixes become the transcript; bigger ones wait in Fix these. Password fields are never read.",
             "Fix these: listen (⌘L), correct the text to exactly what was said, then accept (⌘Return) or discard (⌘D). ⌘[ and ⌘] move between clips.",
             "Export writes WAV files and a NeMo manifest, manifest.jsonl, to a folder you choose. Delete all also removes the clips this Mac sent to Ember.",
-            "Cleanup tries other ways to clean up dictation. Hex CleanupTagger (30 MB) only removes fillers, repeats and words you corrected, in English, in a few milliseconds; other languages pass through unchanged. Spokenly Cleanup 1 (645 MB) is a small model that rewrites EN, RU, FR and four more languages. Both run on this Mac, even with cleanup off in Models.",
-            "Hex → Groq cleans up with Hex first, then with the cleanup chosen in Models. If a step fails, the next one gets its input.",
-            "Every dictation is logged on this Mac, never synced: which engine ran, how long it took, and the text before and after. Compare replays a past dictation through every engine side by side.",
+            "Cleanup adds filler removal on this Mac before the cleanup chosen in Models. Hex CleanupTagger (30 MB) removes fillers, repeats and words you corrected, in English, in a few milliseconds; other languages pass through unchanged. Spokenly Cleanup 1 (645 MB) does the same in EN, RU, FR and four more languages in about a tenth of a second.",
+            "Groq, or the cleanup chosen in Models, then formats the result with your vocabulary, screen context and saved corrections. If that cleanup is off, fails or times out, Nami pastes the text with fillers removed instead of what you said.",
+            "Every dictation is logged on this Mac, never synced: what ran, how long each step took, and the text before and after. Compare replays a past dictation through Groq alone and with each filler removal side by side.",
         ])
         }
     }
