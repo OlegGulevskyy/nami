@@ -48,7 +48,7 @@ let package = Package(
         .testTarget(name: "NamiCoreTests", dependencies: ["NamiCore", "NamiAudio"]),
         .testTarget(name: "NamiStudioTests", dependencies: ["NamiStudio"]),
         .testTarget(name: "NamiWhisperKitTests", dependencies: ["NamiWhisperKit", "NamiCore"]),
-        .testTarget(name: "NamiMLXCleanupTests", dependencies: ["NamiMLXCleanup", "NamiCore"]),
+        .testTarget(name: "NamiMLXCleanupTests", dependencies: ["NamiMLXCleanup", "NamiCore", "HexCleanupTagger"]),
         .testTarget(name: "HexCleanupTaggerTests", dependencies: ["HexCleanupTagger", "NamiCore"]),
     ]
 )
