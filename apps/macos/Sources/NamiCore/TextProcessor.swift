@@ -11,6 +11,8 @@ public struct CleanupRequest: Sendable {
     public var screenContext: ScreenContext?
     /// Settings → Vocabulary terms, as preferred spellings.
     public var vocabulary: [String] = []
+    /// The speech engine that produced the text, such as "fast" for Parakeet.
+    public var speechEngine = ""
 
     public init(id: UUID = UUID(), rawText: String, language: String = "en", memory: CleanupMemory = .init()) {
         self.id = id

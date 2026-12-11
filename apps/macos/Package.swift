@@ -32,6 +32,8 @@ let package = Package(
             "NamiCore", .product(name: "WhisperKit", package: "argmax-oss-swift"),
             .product(name: "FluidAudio", package: "FluidAudio"),
         ]),
+        .target(name: "HexCleanupTagger", dependencies: ["NamiCore"], exclude: ["LICENSE"],
+            linkerSettings: [.linkedLibrary("z")]),
         .target(name: "NamiMLXCleanup", dependencies: ["NamiCore",
             .product(name: "MLXLLM", package: "mlx-swift-lm"),
             .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
@@ -47,5 +49,6 @@ let package = Package(
         .testTarget(name: "NamiStudioTests", dependencies: ["NamiStudio"]),
         .testTarget(name: "NamiWhisperKitTests", dependencies: ["NamiWhisperKit", "NamiCore"]),
         .testTarget(name: "NamiMLXCleanupTests", dependencies: ["NamiMLXCleanup", "NamiCore"]),
+        .testTarget(name: "HexCleanupTaggerTests", dependencies: ["HexCleanupTagger", "NamiCore"]),
     ]
 )
