@@ -10,6 +10,12 @@ final class EmberStub: @unchecked Sendable {
         var audio: Data
         var contentType: String
         var updated: Date
+        var audioHeaders = ""
+    }
+
+    struct Part {
+        var headers: String
+        var content: Data
     }
 
     enum Mode { case online, offline }
@@ -135,11 +141,19 @@ final class EmberStub: @unchecked Sendable {
             case "PUT":
                 let contentType = request.value(forHTTPHeaderField: "Content-Type") ?? ""
                 guard let boundary = contentType.components(separatedBy: "boundary=").last,
-                      let parts = Optional(Self.parts(body, boundary: boundary)), let metaData = parts["meta"],
-                      let meta = try? JSONDecoder().decode(LabsClipMeta.self, from: metaData), meta.clipId == id,
+                      let part = Self.parts(body, boundary: boundary)["meta"] else {
+                    return .success((400, Data(#"{"error":"meta is required"}"#.utf8)))
+                }
+                let headers = part.headers.lowercased()
+                guard !headers.contains("content-type:"), !headers.contains("filename=") else {
+                    return .success((400, Data(#"{"error":"meta: JSON text"}"#.utf8)))
+                }
+                let parts = Self.parts(body, boundary: boundary), metaData = part.content
+                guard let meta = try? JSONDecoder().decode(LabsClipMeta.self, from: metaData), meta.clipId == id,
                       let audio = parts["audio"] else { return .success((400, Data())) }
                 let keys = Set(((try? JSONSerialization.jsonObject(with: metaData)) as? [String: Any])?.keys.map { $0 } ?? [])
-                stored[id] = Stored(meta: meta, keys: keys, audio: audio, contentType: contentType, updated: now)
+                stored[id] = Stored(meta: meta, keys: keys, audio: audio.content, contentType: contentType, updated: now,
+                                    audioHeaders: audio.headers)
                 return .success((200, Data(#"{"ok":true}"#.utf8)))
             case "PATCH":
                 guard stored[id] != nil else { return .success((404, Data())) }
@@ -175,7 +189,7 @@ final class EmberStub: @unchecked Sendable {
         (try? JSONSerialization.data(withJSONObject: value)) ?? Data()
     }
 
-    static func parts(_ body: Data, boundary: String) -> [String: Data] {
+    static func parts(_ body: Data, boundary: String) -> [String: Part] {
         let delimiter = Data(("--" + boundary).utf8), separator = Data("\r\n\r\n".utf8), newline = Data("\r\n".utf8)
         var marks: [Range<Data.Index>] = []
         var search = body.startIndex..<body.endIndex
@@ -183,7 +197,7 @@ final class EmberStub: @unchecked Sendable {
             marks.append(found)
             search = found.upperBound..<body.endIndex
         }
-        var result: [String: Data] = [:]
+        var result: [String: Part] = [:]
         for (start, end) in zip(marks, marks.dropFirst()) {
             let part = body[start.upperBound..<end.lowerBound]
             guard let split = part.range(of: separator) else { continue }
@@ -191,7 +205,7 @@ final class EmberStub: @unchecked Sendable {
             var content = Data(part[split.upperBound..<part.endIndex])
             if content.suffix(2) == newline { content.removeLast(2) }
             guard let range = headers.range(of: #"name="[^"]+""#, options: .regularExpression) else { continue }
-            result[String(headers[range].dropFirst(6).dropLast())] = content
+            result[String(headers[range].dropFirst(6).dropLast())] = Part(headers: headers, content: content)
         }
         return result
     }

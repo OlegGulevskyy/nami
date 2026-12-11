@@ -70,6 +70,8 @@ private let contractKeys: Set<String> = ["clipId", "createdAt", "durationSec", "
     #expect(stored.meta == LabsClipMeta(clip: confirmed, device: "Test Mac", version: "9.9"))
     #expect(stored.keys == contractKeys)
     #expect(stored.contentType.hasPrefix("multipart/form-data; boundary="))
+    #expect(stored.audioHeaders.contains(#"filename="\#(LabsClipMeta.serverID(confirmed.id)).wav""#))
+    #expect(stored.audioHeaders.contains("Content-Type: audio/wav"))
     let wav = try Data(contentsOf: harness.library.clipsDirectory.appendingPathComponent(confirmed.id.uuidString + ".wav"))
     #expect(stored.audio == wav && stored.audio.prefix(4) == Data("RIFF".utf8))
     let waiting = try #require(stub.clip(flagged.id))

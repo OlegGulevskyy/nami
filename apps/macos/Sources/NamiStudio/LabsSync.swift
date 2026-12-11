@@ -86,7 +86,6 @@ enum LabsSyncRequests {
         func line(_ text: String) { body.append(Data((text + "\r\n").utf8)) }
         line("--" + boundary)
         line("Content-Disposition: form-data; name=\"meta\"")
-        line("Content-Type: application/json")
         line("")
         body.append(metaJSON(meta))
         line("")
