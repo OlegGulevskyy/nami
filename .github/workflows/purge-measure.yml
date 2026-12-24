@@ -10,65 +10,73 @@ permissions:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
-  MEASURED_REF: 76e08ecbea6e1838341f10bccdf6dfc3823e26b3
 
 defaults:
   run:
     working-directory: apps/macos
 
 jobs:
-  pull-request-steps:
+  test:
     runs-on: xcode-27
     timeout-minutes: 60
     strategy:
-      fail-fast: false
+      max-parallel: 1
       matrix:
-        sample: [1, 2, 3]
+        pass: [1, 2]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ env.MEASURED_REF }}
           persist-credentials: false
-      - name: Install Metal toolchain
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Test
-        run: |
-          python3 -m unittest discover -s Scripts -p 'test_*.py'
-          swift test --no-parallel
-          python3 Scripts/smoke.py
-      - name: Build
-        run: ./Scripts/app.sh --ad-hoc --no-open
-
-  full-suite-ten-times:
-    runs-on: xcode-27
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Restore build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          ref: ${{ env.MEASURED_REF }}
-          persist-credentials: false
+          path: apps/macos/.build
+          key: experiment1-test-${{ hashFiles('apps/macos/Package.resolved') }}
       - name: Install Metal toolchain
         run: xcodebuild -downloadComponent MetalToolchain
       - name: Build tests
         run: swift build --build-tests
-      - name: Run ten times
+      - name: Test
         run: |
-          mkdir -p "$RUNNER_TEMP/runs"
-          for i in $(seq 1 10); do
-            start=$(date +%s)
-            code=0
-            perl -e 'alarm shift; exec @ARGV' 600 swift test --skip-build --no-parallel > "$RUNNER_TEMP/runs/run$i.log" 2>&1 || code=$?
-            echo "run $i exit=$code seconds=$(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/runs/summary.txt"
-            grep -E '✘|recorded an issue' "$RUNNER_TEMP/runs/run$i.log" || true
-          done
-          for i in $(seq 1 10); do
-            start=$(date +%s)
-            python3 -m unittest discover -s Scripts -p 'test_*.py' > "$RUNNER_TEMP/runs/python$i.log" 2>&1 || echo "python $i failed"
-            python3 Scripts/smoke.py > "$RUNNER_TEMP/runs/smoke$i.log" 2>&1 || echo "smoke $i failed"
-            echo "python+smoke $i seconds=$(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/runs/summary.txt"
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
+          python3 -m unittest discover -s Scripts -p 'test_*.py'
+          swift test --skip-build --no-parallel
+          python3 Scripts/smoke.py
+      - name: Sizes
+        run: du -sh .build .build/*
+      - name: Save build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: ten-runs
-          path: ${{ runner.temp }}/runs
+          path: apps/macos/.build
+          key: experiment1-test-${{ hashFiles('apps/macos/Package.resolved') }}
+
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 1
+      matrix:
+        pass: [1, 2]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Restore build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/macos/.build
+          key: experiment1-app-${{ hashFiles('apps/macos/Package.resolved') }}
+      - name: Install Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+      - name: Build
+        run: ./Scripts/app.sh --ad-hoc --no-open
+      - name: Sizes
+        run: du -sh .build .build/* .build/xcode/*
+      - name: Save build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/macos/.build
+          key: experiment1-app-${{ hashFiles('apps/macos/Package.resolved') }}
