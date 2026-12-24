@@ -5,7 +5,7 @@ for devices that should not download them.
 
 | Path | What | Stack | CI |
 | --- | --- | --- | --- |
-| [`apps/macos`](apps/macos) | The Nami app, CLIs, benchmarks, and release tooling | Swift, Xcode | [`macos.yml`](.github/workflows/macos.yml): test, build, sign, notarize, release |
+| [`apps/macos`](apps/macos) | The Nami app, CLIs, benchmarks, and release tooling | Swift, Xcode | [`macos-ci.yml`](.github/workflows/macos-ci.yml): test, build<br>[`macos.yml`](.github/workflows/macos.yml): test, build, sign, notarize, release |
 | [`apps/server`](apps/server) | Inference server for the local network | Python, FastAPI, MLX | [`server.yml`](.github/workflows/server.yml): lint, test, MLX install check |
 | [`design`](design) | Brand assets | | |
 
