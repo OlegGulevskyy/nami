@@ -10,7 +10,7 @@ permissions:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
-  MEASURED_REF: 76e08ec
+  MEASURED_REF: 76e08ecbea6e1838341f10bccdf6dfc3823e26b3
 
 defaults:
   run:
