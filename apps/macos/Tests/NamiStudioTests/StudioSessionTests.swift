@@ -69,7 +69,7 @@ import NamiAudio
             if ignorePrepareCancellation {
                 // Complete even after invalidation, like an uncooperative SDK load.
                 await Task.yield()
-            } else { try await Task.sleep(for: .milliseconds(5)) }
+            } else { try await pollPause() }
         }
         if prepareFailure { throw EngineError.modelUnavailable("Test preparation failure") }
         prepared = true
@@ -91,7 +91,7 @@ import NamiAudio
     }
     func finish(sessionID: UUID) async throws -> String {
         waitingForFinish = true
-        while !releaseFinish { try await Task.sleep(for: .milliseconds(5)) }
+        while !releaseFinish { try await pollPause() }
         // Intentionally uncooperative to ensure the controller rejects a late result.
         try? await Task.sleep(for: finishDelay)
         if fail { throw EngineError.transcriptionFailed("Test failure") }
@@ -601,7 +601,7 @@ private func projectDirectory() throws -> URL {
 
 @MainActor private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-    while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    while !condition(), ContinuousClock.now < deadline { try await pollPause() }
     try #require(condition())
 }
 

@@ -146,7 +146,7 @@ private func messages(_ request: URLRequest) throws -> [[String: String]] {
     func start(sessionID: UUID, language: String?, vocabulary: String, onPartial: (@Sendable (String) -> Void)?) async throws {}
     func append(_ chunk: AudioChunk, sessionID: UUID) async throws {}
     func finish(sessionID: UUID) async throws -> String {
-        while holdFinish { try await Task.sleep(for: .milliseconds(5)) }
+        while holdFinish { try await pollPause() }
         return transcript
     }
     func cancel(sessionID: UUID) async {}
@@ -169,7 +169,7 @@ private struct RejectingCleanup: TextProcessor {
 
 @MainActor private func eventually(_ condition: @MainActor () -> Bool) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    while !condition(), ContinuousClock.now < deadline { try await pollPause() }
     try #require(condition())
 }
 

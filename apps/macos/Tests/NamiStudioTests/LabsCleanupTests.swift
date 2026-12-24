@@ -244,7 +244,7 @@ private struct SlowCleanup: TextProcessor {
 
     private func until(_ condition: @MainActor () -> Bool) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        while !condition(), ContinuousClock.now < deadline { try await pollPause() }
         try #require(condition())
     }
 

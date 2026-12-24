@@ -50,7 +50,7 @@ private struct RespondingProcessor: TextProcessor {
     #expect(store.records.first?.outcome?.outcome == "timedOut")
     #expect(store.records.first?.response == nil)
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-    while store.records.first?.response == nil && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    while store.records.first?.response == nil && .now < deadline { try await pollPause() }
     #expect(store.records.count == 1)
     #expect(store.records.first?.response?.output == "Hello there.")
     #expect(store.records.first?.outcome?.outcome == "timedOut")

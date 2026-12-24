@@ -289,7 +289,7 @@ private func temporaryProject() throws -> URL {
 
 @MainActor private func eventually(_ condition: @MainActor () -> Bool) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    while !condition(), ContinuousClock.now < deadline { try await pollPause() }
     try #require(condition())
 }
 

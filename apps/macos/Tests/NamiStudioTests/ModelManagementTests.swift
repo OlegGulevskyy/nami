@@ -143,7 +143,7 @@ private actor ManagedCleanupProbe: TextProcessor {
     lab.input = "Keep two instances."
     lab.compare()
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-    while lab.isBusy && .now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    while lab.isBusy && .now < deadline { try await pollPause() }
     #expect(lab.latestRun?.results.map(\.provider) == ["vocabulary-v1", small.identifier, large.identifier])
     let restored = CleanupLabSession(directory: root, service: service)
     #expect(restored.compareQwen17 && restored.compareQwen)
