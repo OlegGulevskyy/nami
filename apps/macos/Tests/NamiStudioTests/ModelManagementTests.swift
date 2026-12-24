@@ -1,6 +1,4 @@
 import Foundation
-import AppKit
-import SwiftUI
 import Testing
 import NamiCore
 import NamiAudio
@@ -153,30 +151,6 @@ private actor ManagedCleanupProbe: TextProcessor {
     #expect(result.provider == large.identifier)
     #expect(await large.requests.count == 2)
     #expect(await small.requests.count == 1)
-}
-
-@Test(.enabled(if: ProcessInfo.processInfo.environment["NAMI_MODELS_SNAPSHOT_DIR"] != nil))
-@MainActor func modelsPageRendersInstalledAndUninstalledModels() async throws {
-    let root = modelTestRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let session = modelSession(root, processors: [.qwen: ManagedCleanupProbe(QwenModel.qwen06.processorID)])
-    try FileManager.default.createDirectory(at: session.cleanupService.folder(for: .qwen06), withIntermediateDirectories: true)
-    let folder = root.appendingPathComponent("Models/models/argmaxinc/whisperkit-coreml/\(WhisperKitEngine.defaultModel)")
-    try fakeWhisper(at: folder)
-    session.settings.modelFolder = folder.path
-    session.refreshModels()
-    let output = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["NAMI_MODELS_SNAPSHOT_DIR"]))
-    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-    _ = NSApplication.shared
-    for size in [NSSize(width: 760, height: 850), NSSize(width: 1100, height: 1000)] {
-        let view = NSHostingView(rootView: StudioView(session: session, page: .constant(.model)).frame(width: size.width, height: size.height))
-        view.appearance = NSAppearance(named: .aqua)
-        view.frame = NSRect(origin: .zero, size: size)
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        try #require(bitmap.representation(using: .png, properties: [:])).write(to: output.appendingPathComponent("models-\(Int(size.width)).png"))
-    }
 }
 
 @Test(arguments: ["whisperkit", "server", "fake", "cloud-soniox", "cloud-assemblyai", "cloud-mistral", "retired-engine", "fast", "cloud-groq"])

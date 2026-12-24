@@ -10,7 +10,7 @@ private func fixtureCloud() -> CloudTranscriber {
         let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
         #expect(body.contains("scribe_v2"))
         #expect(body.contains("no_verbatim"))
-        #expect(!body.contains("Expected secret"))
+        #expect(!body.contains("please do not deploy"))
         return (Data(#"{"text":"please do not deploy","language_code":"en","words":[{"text":"please","start":0,"end":0.3,"type":"word"}]}"#.utf8),
                 HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     })

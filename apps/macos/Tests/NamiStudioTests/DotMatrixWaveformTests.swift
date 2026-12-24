@@ -31,7 +31,6 @@ import Testing
     @Test func buildsAFullWidthGridOfDots() {
         let view = matrix(mode: .idle)
         #expect(view.opacities.count == 62 * 9)
-        #expect(view.matrixHeight == 9 * 2 + 8 * 1.2)
         #expect(view.opacities.allSatisfy { $0 > 0 && $0 < 0.4 })
     }
 

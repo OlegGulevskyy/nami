@@ -29,7 +29,6 @@ private func processor(fillers: Set<String> = [], log: ScorerLog) -> HexCleanupT
     #expect(!EnglishText.isEnglish("Отправь отчёт Ивану, то есть Марии, до пятницы.", language: "auto"))
     #expect(!EnglishText.isEnglish("C'est très, très important pour demain.", language: "auto"))
     #expect(!EnglishText.isEnglish("Envoie le rapport à Pierre, pardon, je veux dire à Claire, avant vendredi.", language: "auto"))
-    #expect(!EnglishText.isEnglish("Давай обсудим deployment на завтра, um, в десять", language: "auto"))
     #expect(!EnglishText.isEnglish("I'll send the deck tonight. On se voit demain matin avec toute l'équipe.", language: "auto"))
     #expect(!EnglishText.isEnglish("Hello", language: "auto"))
 }

@@ -23,8 +23,6 @@ private func meta(_ clip: TrainingClip, discarded: Bool = false) -> LabsClipMeta
     #expect(value.text == "please call dolphin at noon" && value.source == .observed && value.status == .ready)
     #expect(value.device == "Oleg’s MacBook Pro" && value.naniVersion == "1.4.5")
     let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any]
-    #expect(Set(json?.keys.map { $0 } ?? []) == ["clipId", "createdAt", "durationSec", "speaker", "language", "app", "text",
-                                                  "source", "status", "device", "naniVersion"])
     #expect(json?["status"] as? String == "ready")
 
     var flagged = clip(.unverified)

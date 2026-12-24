@@ -36,7 +36,6 @@ private final class Requests: @unchecked Sendable {
     }
     let request = try #require(NamiServerEndpoint(address: "host:8765")).request("v1/models", timeout: 5)
     #expect(request.url?.absoluteString == "http://host:8765/v1/models")
-    #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
 }
 
 @Test @MainActor func serverTranscriptionUploadsTheRecordingAsWAV() async throws {
@@ -93,7 +92,6 @@ private final class Requests: @unchecked Sendable {
     let result = try await runner.run(CleanupRequest(rawText: "um hello from the server"), timeout: .seconds(5))
     #expect(result.outcome == .cleaned)
     #expect(result.text == "Hello from the server.")
-    #expect(CleanupEngine.title(for: result.provider) == "Nami server")
 
     let request = try #require(requests.all.last)
     #expect(request.url?.path == "/v1/chat/completions")

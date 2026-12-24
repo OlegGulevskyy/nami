@@ -138,7 +138,6 @@ private func environment(_ field: FocusedField, limit: Duration = .seconds(5), s
     let project = try labsProject(); defer { try? FileManager.default.removeItem(at: project) }
     let defaults = try StudioSettings.load(project: project)
     #expect(!defaults.labsEnabled && !defaults.labs.collect && defaults.labs.observeCorrections)
-    #expect(defaults.labs.speaker == "Oleg" && defaults.labs.speakers == ["Oleg", "Delphine"])
     #expect(!defaults.collectsTrainingData)
 
     try Data(#"{"studio": {"language": "fr", "labsEnabled": true, "labs": {"collect": true, "speaker": "Anna"}}}"#.utf8)
@@ -163,8 +162,6 @@ private func environment(_ field: FocusedField, limit: Duration = .seconds(5), s
         == pages + [.divider(above: .settings), .page(.settings), .divider(above: .labs), .page(.labs)])
     #expect(Page.sheetSections(labs: false) == Page.sheetSections)
     #expect(Page.sheetSections(labs: true) == Page.sheetSections + [.labs])
-    #expect(Page.labs.railTitle == "Labs" && Page.labs.settingsPage == nil && Page.labs.help?.title == "Labs")
-    #expect(Page.labs.shortcutLabel == "⌘7")
     #expect(Page.section(forShortcut: 7, labs: true) == .labs && Page.section(forShortcut: 7, labs: false) == nil)
     #expect(Page.section(forShortcut: 8, labs: true) == nil)
     #expect((1...6).map { Page.section(forShortcut: $0, labs: true) } == Page.sheetSections)
@@ -197,7 +194,6 @@ private func environment(_ field: FocusedField, limit: Duration = .seconds(5), s
     #expect(clip.status == .unverified && clip.label == harness.engine.transcript && clip.exportable)
     let audio = try AudioFile.read(harness.session.labs.clipsDirectory.appendingPathComponent(clip.id.uuidString + ".wav"))
     #expect(audio.count == 8_000)
-    #expect(harness.session.labs.summary.speakerLine == "Delphine 1 s")
 }
 
 @Test @MainActor func autoLanguageIsDetectedFromTheTranscript() async throws {

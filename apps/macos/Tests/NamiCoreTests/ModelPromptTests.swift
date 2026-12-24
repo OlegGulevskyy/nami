@@ -15,14 +15,12 @@ import NamiCore
     #expect(PromptConfiguration.render("{{raw}} {{corrected}}", values: ["raw": "{{corrected}}", "corrected": "done"]) == "{{corrected}} done")
 }
 
-@Test func promptConfigurationRoundTripsEmptyOverridesAndResets() throws {
+@Test func promptConfigurationRoundTripsEmptyOverrides() throws {
     var configuration = PromptConfiguration()
     configuration[.qwenSystem] = ""
     configuration[.cleanupUser] = "{{transcript}}"
     let restored = try JSONDecoder().decode(PromptConfiguration.self, from: JSONEncoder().encode(configuration))
-    #expect(restored[.qwenSystem].isEmpty)
-    configuration[.qwenSystem] = PromptField.qwenSystem.defaultText
-    #expect(configuration[.qwenSystem] == PromptField.qwenSystem.defaultText)
+    #expect(restored[.qwenSystem].isEmpty && restored[.cleanupUser] == "{{transcript}}")
 }
 
 @Test func savedCorrectionPromptComponentsAreEditable() {

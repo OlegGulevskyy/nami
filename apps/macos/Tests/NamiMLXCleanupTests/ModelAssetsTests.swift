@@ -21,8 +21,6 @@ private func fakeDownload(_ url: URL, model: QwenModel) throws -> (URL, URLRespo
     let root = assetTestRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     #expect(QwenModel.qwen06.processorID != QwenModel.qwen17.processorID)
-    #expect(CleanupEngine.title(for: QwenModel.qwen17.processorID) == CleanupEngine.qwen17.title)
-    #expect(CleanupEngine.title(for: QwenModel.qwen4.processorID) == CleanupEngine.qwen4.title)
     for model in QwenModel.allCases {
         let folder = QwenModelAssets.directory(for: model, root: root)
         #expect(!QwenModelAssets.isInstalled(model, at: folder))

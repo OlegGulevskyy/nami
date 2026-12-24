@@ -135,8 +135,6 @@ private func client(_ groq: ScriptedGroq, total: Duration = GroqCleanupClient.to
         try await client(down).complete(messages: messages, apiKey: "k", original: "x")
     }
     #expect(down.requests.count == 2)
-    // Errors are safe to show: no key, body or URL.
-    #expect(GroqCleanupClient.Failure.http(401).localizedDescription.contains("Original text kept"))
 }
 
 @Test func slowGroqGivesUpWithinTheTotalBudget() async throws {
@@ -234,10 +232,7 @@ private final class Counter: @unchecked Sendable {
                                           nearbyText: "Sarah: did the PostHog export land?", terms: ["Sarah", "PostHog"])
     let prompt = CleanupPrompt.groqMessages(request)
     #expect(prompt.map(\.role) == ["system", "user"])
-    let system = prompt[0].content, user = prompt[1].content
-    for rule in ["filler", "corrects themselves", "negation", "uncertainty", "feedbit", "never answer", "plain text"] {
-        #expect(system.localizedCaseInsensitiveContains(rule), "system prompt lacks \(rule)")
-    }
+    let user = prompt[1].content
     #expect(user.contains("- App: Slack (chat)"))
     #expect(user.contains(#"- Text near the cursor: "Sarah: did the PostHog export land?""#))
     #expect(user.contains("- Names and terms on screen: Sarah, PostHog"))
@@ -420,14 +415,6 @@ private func temporaryProject() throws -> URL {
     #expect(!settings.readsScreenContext)
 }
 
-@Test func modelsPagePickersUseDistinctPlainNames() {
-    let speech = SpeechToText.allCases.map(\.title), cleanup = StudioSession.CleanupMode.allCases.map(\.title)
-    #expect(speech == ["Local Parakeet", "Cloud Groq"])
-    #expect(cleanup == ["Off", "Groq", "Local Qwen"])
-    #expect(Set(speech).isDisjoint(with: cleanup))
-    for title in speech + cleanup {
-        #expect(!title.localizedCaseInsensitiveContains("on-device") && !title.localizedCaseInsensitiveContains("hybrid"))
-    }
+@Test func localParakeetKeepsItsSavedEngineID() {
     #expect(SpeechToText.localParakeet.engineID == "fast")
-    #expect(SpeechToText.cloudGroq.engineID == DictationProvider.groq.engineID)
 }

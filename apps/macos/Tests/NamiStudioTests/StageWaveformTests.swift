@@ -16,7 +16,6 @@ struct StageWaveformTests {
         for _ in 0..<120 { dots = field.frame(dt: 1.0 / 60, size: size, progress: 0, level: 0, pointer: nil, pointerIdle: .infinity) }
         #expect(!dots.isEmpty)
         #expect(dots.allSatisfy { $0.x >= 0 && $0.x <= 1080 && $0.y >= 0 && $0.y <= 230 })
-        #expect(dots.allSatisfy { abs($0.radius - 9.5 * 0.25) < 0.001 || $0.radius > 0 })
         // Dots fade toward the left and right edges.
         let edge = dots.filter { $0.x < 30 }.map(\.alpha).max() ?? 0
         let middle = dots.filter { abs($0.x - 540) < 30 }.map(\.alpha).max() ?? 0

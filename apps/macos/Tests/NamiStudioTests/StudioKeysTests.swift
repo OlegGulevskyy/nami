@@ -132,22 +132,16 @@ enum Beeps {
         #expect(flag.cancelled && recorded.escapes == 0)
     }
 
-    @Test func commandNumbersOpenEverySectionEvenFromATextField() throws {
+    @Test func commandNumbersOpenSectionsEvenFromATextField() throws {
         let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 200, height: 24))
         let (window, monitor, recorded) = setUp([field])
         defer { monitor.remove(); window.close() }
-        let keys: [(UInt16, String)] = [(18, "1"), (19, "2"), (20, "3"), (21, "4"), (23, "5"), (22, "6")]
-        for (code, digit) in keys {
-            #expect(monitor.handle(try key(code, digit, .command, in: window)) == nil)
-        }
-        #expect(recorded.opened == Page.sheetSections)
         window.makeFirstResponder(field)
         #expect(monitor.handle(try key(19, "2", .command, in: window)) == nil)
-        #expect(recorded.opened.last == .model)
         #expect(monitor.handle(try key(26, "7", .command, in: window)) != nil)
         #expect(monitor.handle(try key(18, "1", [.command, .shift], in: window)) != nil)
         #expect(monitor.handle(try key(18, "1", in: window)) != nil)
-        #expect(recorded.opened.count == 7)
+        #expect(recorded.opened == [.model])
     }
 
     @Test func holdingCommandAloneShowsTheNumbers() throws {

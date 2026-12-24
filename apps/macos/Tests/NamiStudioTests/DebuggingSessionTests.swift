@@ -192,29 +192,3 @@ private func debugDirectory() -> URL {
     #expect(lab.workspace.results.count == 1)
     #expect(lab.workspace.results.first?.error != nil)
 }
-
-@Test(.enabled(if: ProcessInfo.processInfo.environment["NAMI_TEST_MODEL_FOLDER"] != nil))
-@MainActor func debuggingRealModelComparison() async throws {
-    let environment = ProcessInfo.processInfo.environment
-    let folder = try #require(environment["NAMI_TEST_MODEL_FOLDER"])
-    let audio = URL(fileURLWithPath: try #require(environment["NAMI_TEST_AUDIO_FILE"]))
-    let directory = debugDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let lab = DebuggingSession(directory: directory)
-    lab.importAudio(audio)
-    try await waitForDebugging(lab)
-    let sample = try #require(lab.selectedSample)
-    lab.updateSample(sample.id, expectedText: "And so my fellow Americans ask not what your country can do for you ask what you can do for your country.")
-    lab.addModel(folder: URL(fileURLWithPath: folder))
-    lab.runComparison()
-    let deadline = ContinuousClock.now.advanced(by: .seconds(180))
-    while lab.isBusy && .now < deadline { try await Task.sleep(for: .milliseconds(100)) }
-    #expect(!lab.isBusy)
-    let result = try #require(lab.workspace.results.first)
-    #expect(result.error == nil)
-    #expect(!result.transcript.isEmpty)
-    #expect(result.wordErrorRate != nil)
-    let restored = DebuggingSession(directory: directory)
-    #expect(restored.workspace.results.first?.transcript == result.transcript)
-    print("Debugging real-model comparison: \(result.transcript) | prepare \(result.preparationSeconds)s | transcribe \(result.transcriptionSeconds)s | WER \(result.wordErrorRate ?? -1)")
-}

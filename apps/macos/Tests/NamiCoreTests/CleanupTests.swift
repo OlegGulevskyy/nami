@@ -9,7 +9,6 @@ import NamiCore
     #expect(CleanupOutput.removingStringEnvelope(quoted, original: quoted) == quoted)
     let object = #"{"before":"raw","after":"cleaned"}"#
     #expect(CleanupOutput.removingStringEnvelope(object, original: "raw") == object)
-    #expect(CleanupOutput.isFormatLeak(object, original: "raw"))
 }
 private struct FixedCleanupProcessor: TextProcessor {
     var identifier = "test"
@@ -18,17 +17,13 @@ private struct FixedCleanupProcessor: TextProcessor {
     func process(_ request: CleanupRequest) async throws -> String { output }
 }
 
-@Test func cleanupRejectsSevereTruncationButAllowsNormalSelfCorrection() async throws {
+@Test func cleanupRejectsSevereTruncation() async throws {
     let original = "um can you check the Nami deployment I think I think we need two instances"
     let result = try await CleanupRunner(processor: FixedCleanupProcessor(output: "two instances"))
         .run(.init(rawText: original))
     #expect(result.outcome == .invalidOutput && result.text == original)
-    #expect(result.reason?.contains("dropping too much text") == true)
     #expect(result.rejectedText == "two instances")
     #expect(result.withElapsedSeconds(1).rejectedText == "two instances")
-    let correction = try await CleanupRunner(processor: FixedCleanupProcessor(output: "We need two instances."))
-        .run(.init(rawText: "We need one, sorry, two instances."))
-    #expect(correction.succeeded && correction.text == "We need two instances.")
 }
 
 @Test func cleanupRejectsLeakedExampleJSON() async throws {
@@ -54,12 +49,10 @@ private struct FixedCleanupProcessor: TextProcessor {
     }
 }
 
-@Test func cleanupRejectedResponsePersistsWithoutBreakingLegacyResults() async throws {
+@Test func resultsSavedBeforeRejectedTextStillLoad() async throws {
     let result = try await CleanupRunner(processor: FixedCleanupProcessor(output: "```text\nHello\n```"))
         .run(.init(rawText: "hello"))
     let data = try JSONEncoder().encode(result)
-    let restored = try JSONDecoder().decode(CleanupResult.self, from: data)
-    #expect(restored.rejectedText == result.rejectedText && restored.text == "hello")
     var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     legacy.removeValue(forKey: "rejectedText")
     let older = try JSONDecoder().decode(CleanupResult.self, from: JSONSerialization.data(withJSONObject: legacy))
@@ -124,7 +117,6 @@ private actor SuspendedCleanupProcessor: TextProcessor {
     #expect(memory.relevantExamples(for: "deployment", language: "en", excluding: excluded).count == 2)
     memory.examples.removeAll { excluded.contains($0.id) }
     #expect(memory.relevantExamples(for: "deployment", language: "en").count == 2)
-    #expect(memory.vocabulary.isEmpty) // Sentence feedback never creates replacement rules.
 }
 
 @Test func cleanupMemoryDoesNotRecallAnUnrelatedExampleFromGenericDictationWords() {

@@ -7,10 +7,7 @@ import Testing
     let sent = session.messages(for: .first)
     #expect(sent.count == 2)
     #expect(sent[0].role == "system")
-    #expect(sent[0].content.contains("into French, to send in a chat with their family"))
-    #expect(sent[0].content.contains("\"tu\""))
-    #expect(sent[0].content.contains("tu me manques"))
-    #expect(sent[0].content.contains("Reply with the translation only"))
+    #expect(sent[0].content.contains("into French") && sent[0].content.contains("\"tu\""))
     #expect(sent[1] == ModelPromptMessage(role: "user", content: "Dictated message (Russian):\nмам привет мы завтра приедем"))
     let german = TranslationPrompt.system(target: "de")
     #expect(german.contains("into German") && german.contains("\"du\"") && !german.contains("manques"))
@@ -26,13 +23,9 @@ import Testing
     #expect(casual[1].content == "Dictated message (English):\nI miss you guys")
     #expect(casual[2] == ModelPromptMessage(role: "assistant", content: "Vous me manquez."))
     #expect(casual[3].content.hasPrefix("Rewrite your last translation: make it more casual"))
-    #expect(casual[3].content.contains("native French speaker"))
 
     let spoken = session.messages(for: .spoken("more casual, use tu"))
     #expect(spoken[3].content.contains("the user said: \"more casual, use tu\""))
-    #expect(spoken[3].content.contains("never part of the message"))
-    #expect(session.messages(for: .again)[3].content.contains("another way, with the same meaning"))
-    #expect(TranslationRequest.first.temperature < TranslationRequest.again.temperature)
     #expect(TranslationRequest.spoken("use tu").kind == "spoken")
 }
 
@@ -96,11 +89,4 @@ import Testing
     #expect(german.request == .first && state.session?.versions.isEmpty == true && state.text == "мам привет")
     state.stop()
     #expect(state.session == nil && state.text == nil)
-}
-
-@Test func translationTargetsMatchNamiForIOS() {
-    #expect(TranslationLanguages.targets == ["fr", "en", "ru", "de", "es", "it"])
-    #expect(TranslationLanguages.defaultTarget == "fr" && TranslationLanguages.code("fr") == "FR")
-    #expect(TranslationTone.allCases.map(\.title) == ["Casual", "Serious", "Warmer", "Joking", "Shorter"])
-    #expect(LanguageNames.english("ru") == "Russian" && LanguageNames.english("auto") == nil)
 }

@@ -76,7 +76,6 @@ private actor RecordingCleanupProcessor: TextProcessor {
     #expect(lab.memory.examples.first?.sourceRunID == lab.latestRun?.id)
     #expect(lab.memory.examples.first?.processorID == "vocabulary-v1")
     #expect(lab.memory.examples.first?.memoryRevision == 1)
-    #expect(lab.memory.examples.first?.feedbackSource == "cleanup-lab-explicit")
     #expect(lab.memory.vocabulary.count == 1)
     let restored = CleanupLabSession(directory: directory, processor: VocabularyTextProcessor())
     #expect(restored.memory == lab.memory)

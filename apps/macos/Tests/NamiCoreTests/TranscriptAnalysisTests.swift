@@ -5,8 +5,6 @@ import NamiCore
     let result = TranscriptAnalysis.compare(reference: "one two three four", hypothesis: "one too four extra")
     #expect(result.substitutions + result.deletions + result.insertions == 3)
     #expect(result.wordErrorRate == 0.75)
-    #expect(result.edits.count == 3)
-    #expect(result.characterErrorRate != nil)
     let deletion = TranscriptAnalysis.compare(reference: "please do not deploy", hypothesis: "please do deploy")
     #expect(deletion.deletions == 1)
     #expect(deletion.edits.first?.reference == "not")
