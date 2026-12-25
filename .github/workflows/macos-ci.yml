@@ -18,17 +18,15 @@ concurrency:
   group: nami-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
-
-defaults:
-  run:
-    working-directory: apps/macos
-
 jobs:
-  test:
+  check:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: apps/macos
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -41,8 +39,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/macos/.build
-          key: nami-test-${{ steps.image.outputs.version }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved') }}
-          restore-keys: nami-test-
+          key: nami-${{ steps.image.outputs.version }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/macos/Nami.xcodeproj/**') }}
+          restore-keys: nami-
       - name: Drop the cached build plan, its Metal compiler path differs per runner
         run: rm -rf .build/out/Intermediates.noindex/XCBuildData/*.xcbuilddata
       - name: Install Metal toolchain
@@ -56,33 +54,7 @@ jobs:
           python3 -m unittest discover -s Scripts -p 'test_*.py'
           swift test --skip-build --no-parallel
           python3 Scripts/smoke.py
-      - name: Save built dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/macos/.build
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
-  app:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - name: Read runner image version
-        id: image
-        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
-      - name: Restore built dependencies
-        id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/macos/.build
-          key: nami-app-${{ steps.image.outputs.version }}-${{ hashFiles('apps/macos/Package.swift', 'apps/macos/Package.resolved', 'apps/macos/Nami.xcodeproj/**') }}
-          restore-keys: nami-app-
-      - name: Install Metal toolchain
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Build
+      - name: Build app
         run: ./Scripts/app.sh --ad-hoc --no-open
       - name: Save built dependencies
         if: steps.cache.outputs.cache-hit != 'true'
