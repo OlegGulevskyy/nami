@@ -119,7 +119,7 @@ assets under `.build/updates/`. It never publishes by itself.
 
 ## Validation
 
-Run `swift test`, `python3 -m unittest discover -s Scripts -p 'test_*.py'`, and
+Run `swift test --no-parallel`, `python3 -m unittest discover -s Scripts -p 'test_*.py'`, and
 `python3 Scripts/smoke.py`. Release tests exercise tag validation, monotonic
 versions/builds, retries, upload failures, and atomic feed promotion. These do
 not replace a two-version signed/notarized installation test. The first live
