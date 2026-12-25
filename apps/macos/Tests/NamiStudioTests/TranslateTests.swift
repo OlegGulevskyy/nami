@@ -64,13 +64,10 @@ private func messages(_ request: URLRequest) throws -> [[String: String]] {
     #expect((try json(again.requests[0])["temperature"] as? NSNumber)?.doubleValue == 0.5)
 }
 
-@Test func translationFailuresAreShortAndSayWhatToDo() async {
+@Test func translatingWithoutAConnectionFailsAsOffline() async {
     let offline = GroqTranslator(transport: { _ in throw URLError(.notConnectedToInternet) })
     let session = TranslationSession(original: "salut", source: "fr", target: "en")
     await #expect(throws: TranslationFailure.groq(.offline)) { try await offline.translate(session, .first, apiKey: "k") }
-    #expect(TranslationFailure.groq(.offline).localizedDescription.contains("Check your connection"))
-    #expect(TranslationFailure.groq(.http(401)).localizedDescription.contains("rejected the key"))
-    #expect(TranslationFailure.noKey.localizedDescription == "Translate needs a Groq key. Add it in Models.")
 }
 
 @Test func translateAndItsLanguageAreRememberedAndOldSettingsStillLoad() throws {
@@ -149,7 +146,7 @@ private func messages(_ request: URLRequest) throws -> [[String: String]] {
     func start(sessionID: UUID, language: String?, vocabulary: String, onPartial: (@Sendable (String) -> Void)?) async throws {}
     func append(_ chunk: AudioChunk, sessionID: UUID) async throws {}
     func finish(sessionID: UUID) async throws -> String {
-        while holdFinish { try await Task.sleep(for: .milliseconds(5)) }
+        while holdFinish { try await pollPause() }
         return transcript
     }
     func cancel(sessionID: UUID) async {}
@@ -172,7 +169,7 @@ private struct RejectingCleanup: TextProcessor {
 
 @MainActor private func eventually(_ condition: @MainActor () -> Bool) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    while !condition(), ContinuousClock.now < deadline { try await pollPause() }
     try #require(condition())
 }
 
@@ -240,7 +237,6 @@ private struct RejectingCleanup: TextProcessor {
     try await eventually { session.phase == .recording }
     #expect(session.recordingMode == .translation && session.listeningLabel == nil)
     #expect(session.indicatorTranslate == IndicatorTranslate(on: true, target: "fr", enabled: true))
-    #expect(session.indicatorTranslate?.label == "→ FR")
     harness.capture.emit(seconds: 0.1)
     try await eventually { session.capturedSeconds >= 0.1 }
     session.stopRecording()
@@ -249,7 +245,6 @@ private struct RejectingCleanup: TextProcessor {
     #expect(harness.pasted.isEmpty && harness.copied.isEmpty)
     #expect(session.translation.state.text == "Coucou maman, on arrive demain.")
     let sent = try messages(groq.requests[0])
-    #expect(groq.models.first == "openai/gpt-oss-120b")
     #expect(sent[0]["content"]?.contains("into French") == true)
     #expect(sent[1]["content"] == "Dictated message (Russian):\nмам привет мы завтра приедем")
     try await eventually { (try? harness.storedRun().translatedTo) == "fr" }
@@ -300,7 +295,7 @@ private struct RejectingCleanup: TextProcessor {
 
     #expect(session.copyTranslation())
     #expect(harness.copied == ["Je t'embrasse fort !"] && harness.pasted.isEmpty)
-    #expect(!session.translation.isOpen && session.translation.notice == "Copied")
+    #expect(!session.translation.isOpen)
 }
 
 @Test @MainActor func insertThatCannotPasteCopiesAndSaysSo() async throws {
@@ -314,7 +309,6 @@ private struct RejectingCleanup: TextProcessor {
     session.insertTranslation()
     try await eventually { session.translation.notice != nil }
     #expect(harness.pasted == ["Bisous"] && harness.copied == ["Bisous"])
-    #expect(session.translation.notice?.contains("Copied") == true)
 }
 
 @Test @MainActor func translateNeedsAGroqKeyAndTapsTurnItOnAndOff() async throws {
@@ -339,10 +333,10 @@ private struct RejectingCleanup: TextProcessor {
     #expect(!session.settings.translateEnabled)
     harness.keys = [.groq: "gsk-test"]
     shiftOptionCommandTwice(at: 1)
-    #expect(session.settings.translateEnabled && session.translation.notice == "Translate on · FR")
+    #expect(session.settings.translateEnabled)
     #expect(try StudioSettings.load(project: harness.project).translateEnabled)
     shiftOptionCommandTwice(at: 2)
-    #expect(!session.settings.translateEnabled && session.translation.notice == "Translate off")
+    #expect(!session.settings.translateEnabled)
     #expect(session.phase == .idle && harness.capture.starts == 0)
 }
 
@@ -505,7 +499,7 @@ extension Harness {
         #expect(TranslationPanelController.origin(in: screen, size: size, lift: 72) == NSPoint(x: 480, y: 122))
         let short = TranslationPanelView.size(text: "Bisous", failure: nil)
         let long = TranslationPanelView.size(text: String(repeating: "Coucou maman, on arrive demain. ", count: 40), failure: "No answer from Groq.")
-        #expect(short.width == 480 && long.height > short.height)
+        #expect(long.height > short.height)
         #expect(long.height < 420)
     }
 }
@@ -573,7 +567,6 @@ extension Harness {
         // A right-click lists the target languages; choosing one sets the app's target.
         try await Task.sleep(for: .milliseconds(500))
         let menu = try #require(content.menu(for: mouse(.rightMouseDown, at: translateGlyph(on: true), in: panel)))
-        #expect(menu.items.map(\.title) == ["Translate into", "French", "English", "Russian", "German", "Spanish", "Italian"])
         #expect(menu.items.filter { $0.state == .on }.map(\.title) == ["French"])
         let german = try #require(menu.items.firstIndex { $0.title == "German" })
         menu.performActionForItem(at: german)

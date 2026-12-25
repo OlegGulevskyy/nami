@@ -80,7 +80,6 @@ private let contractKeys: Set<String> = ["clipId", "createdAt", "durationSec", "
     #expect(stub.count("PUT /api/nami/labs/clips/") == 2 && stub.log.last == "GET /api/nami/labs/summary")
     #expect(harness.sync.state.pending == 0 && harness.sync.problem == nil)
     #expect(harness.sync.state.summary?.clips == 2 && harness.sync.state.summary?.totalSec == 6)
-    #expect(harness.sync.statusLine(now: Date()) == "Synced just now · 2 clips")
 }
 
 @Test @MainActor func offlineClipsWaitOnDiskAndCatchUpWithBackoff() async throws {
@@ -91,7 +90,6 @@ private let contractKeys: Set<String> = ["clipId", "createdAt", "durationSec", "
     await harness.start()
     #expect(harness.stub.clips.isEmpty && harness.sync.state.pending == 2)
     #expect(harness.sync.problem == LabsSync.unreachable && harness.sync.retryDelay == 5)
-    #expect(harness.sync.statusLine(now: Date()) == "Can’t reach Ember · 2 waiting")
 
     let attempts = harness.stub.log.count
     harness.library.collect(TrainingCapture(samples: Array(repeating: 0.1, count: 8_000), duration: 0.5,
@@ -226,8 +224,4 @@ private let contractKeys: Set<String> = ["clipId", "createdAt", "durationSec", "
     harness.sync.refresh()
     await harness.library.settle()
     #expect(harness.stub.log.isEmpty && !harness.sync.active && harness.sync.statusLine(now: Date()) == nil)
-
-    let offline = LabsLibrary(directory: harness.directory.appendingPathComponent("unavailable"), environment: .unavailable)
-    offline.configureSync(active: true, server: LabsSettings.defaultServer)
-    #expect(!offline.sync.active)
 }

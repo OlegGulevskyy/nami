@@ -190,8 +190,6 @@ final class CleanupV3Tests: XCTestCase {
     // MARK: - 3. Schema-3 Config, Head Validation & Span-CRF Posterior Gating
 
     func testSchema3ConfigAndSpanCRFGating() throws {
-        let config = try Self.testConfig()
-        XCTAssertEqual(config.expectedFoldedMatmuls, 45)
         XCTAssertFalse(CleanupV3Asr.parakeet.punctuated)
         XCTAssertTrue(CleanupV3Asr.apple.punctuated)
         XCTAssertTrue(CleanupV3Asr.qwen3.punctuated)

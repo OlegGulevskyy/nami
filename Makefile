@@ -16,7 +16,7 @@ app: ## Build, sign, and open the macOS app
 app-build: ## Build and sign the macOS app without opening it
 	cd $(MACOS) && ./Scripts/app.sh --no-open $(ARGS)
 
-app-test: ## Run the macOS checks CI runs
+app-test: ## Run the macOS checks
 	cd $(MACOS) && python3 -m unittest discover -s Scripts -p 'test_*.py'
 	cd $(MACOS) && swift test --no-parallel $(ARGS)
 	cd $(MACOS) && python3 Scripts/smoke.py

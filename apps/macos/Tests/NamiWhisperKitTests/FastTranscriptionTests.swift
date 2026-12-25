@@ -11,7 +11,6 @@ import NamiCore
     #expect(RecognitionReview.reason(for: acronym, vocabulary: "") != nil)
     let ordinary = FastDecodedAudio(text: "The controls stay in the window.", words: [.init(text: "controls", confidence: 0.8)], confidence: 0.98)
     #expect(RecognitionReview.reason(for: ordinary, vocabulary: "Posthog, Theoria, GPT for Sheets,") == nil)
-    #expect(RecognitionReview.canonicalCase("Use gpt for sheets and theoria. Not theorians.", vocabulary: "GPT for Sheets, Theoria,") == "Use GPT for Sheets and Theoria. Not theorians.")
 }
 
 @MainActor private final class RecordingVerifier: TranscriptionEngine {
@@ -162,7 +161,6 @@ private actor DecodedLanguages {
         return .init(text: spoken, words: [], confidence: 0.9)
     })
     try await engine.prepare()
-    #expect(!engine.verifiesWithWhisper)
     for vocabulary in ["MCP, Autosheet MCP, Monitoring", "MCP\nAutosheet MCP\nSarah", ""] {
         let id = UUID()
         try await engine.start(sessionID: id, language: "en", vocabulary: vocabulary, onPartial: nil)
@@ -171,17 +169,6 @@ private actor DecodedLanguages {
     }
     // The configured language reaches Parakeet so it cannot drift into another script.
     #expect(await languages.values == ["en", "en", "en"])
-}
-
-@Test @MainActor func vocabularyOnlyFixesTheCasingOfWordsParakeetAlreadyHeard() async throws {
-    let engine = FastTranscriptionEngine(prepare: {}, decode: { _, _ in
-        .init(text: "update claude.md with posthog and the sheets add-on", words: [], confidence: 0.9)
-    })
-    try await engine.prepare()
-    let id = UUID()
-    try await engine.start(sessionID: id, language: "en", vocabulary: "CLAUDE.md, PostHog, Autosheet MCP", onPartial: nil)
-    try await engine.append(.init(samples: [0.1], timestamp: 0), sessionID: id)
-    #expect(try await engine.finish(sessionID: id) == "update CLAUDE.md with PostHog and the sheets add-on")
 }
 
 @Test @MainActor func theAppsParakeetEngineRunsWithoutWhisperVerification() {

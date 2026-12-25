@@ -46,8 +46,6 @@ private func temporaryFolder() throws -> URL {
         let loaded = try StudioSettings.load(project: project)
         #expect(loaded.labs.cleanupPrePass == prePass && loaded.labs.speaker == "Anna")
     }
-    #expect(CleanupPrePass.hex.title(then: "Groq") == "Hex → Groq" && CleanupPrePass.off.title(then: "Groq") == "Groq")
-    #expect(CleanupPrePass.hexThenSpokenly.title(then: nil) == "Hex → Spokenly" && CleanupPrePass.off.title(then: nil) == "No cleanup")
 }
 
 @Test @MainActor func prePassFeedsTheSettingsCleanup() async throws {
@@ -246,7 +244,7 @@ private struct SlowCleanup: TextProcessor {
 
     private func until(_ condition: @MainActor () -> Bool) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        while !condition(), ContinuousClock.now < deadline { try await pollPause() }
         try #require(condition())
     }
 

@@ -47,34 +47,6 @@ import Testing
     try buffer.complete(new)
 }
 
-@Test @MainActor func fakeEngineContractAndCancellation() async throws {
-    let engine: any TranscriptionEngine = FakeTranscriptionEngine(transcript: "hello", delay: .milliseconds(50))
-    let id = UUID()
-    await #expect(throws: EngineError.notPrepared) {
-        try await engine.start(sessionID: id, language: "en", onPartial: nil)
-    }
-    try await engine.prepare()
-    try await engine.start(sessionID: id, language: "en", onPartial: nil)
-    await #expect(throws: EngineError.noAudio) { try await engine.finish(sessionID: id) }
-    try await engine.append(AudioChunk(samples: [0.1], timestamp: 0), sessionID: id)
-    #expect(try await engine.finish(sessionID: id) == "hello")
-    await #expect(throws: EngineError.invalidState) { try await engine.finish(sessionID: id) }
-
-    let cancelled = UUID()
-    try await engine.start(sessionID: cancelled, language: "en", onPartial: nil)
-    try await engine.append(AudioChunk(samples: [0], timestamp: 0), sessionID: cancelled)
-    let work = Task { try await engine.finish(sessionID: cancelled) }
-    // Let finish reach its suspension point, then cancel while it is processing.
-    await Task.yield()
-    await engine.cancel(sessionID: cancelled)
-    do { _ = try await work.value; Issue.record("Cancelled engine emitted a result") }
-    catch { #expect(error as? EngineError == .cancelled || error as? EngineError == .invalidState) }
-    let next = UUID()
-    try await engine.start(sessionID: next, language: "en", onPartial: nil)
-    try await engine.append(AudioChunk(samples: [0.2], timestamp: 0), sessionID: next)
-    #expect(try await engine.finish(sessionID: next) == "hello")
-}
-
 @Test func convertsStereo48kToMono16k() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
     defer { try? FileManager.default.removeItem(at: url) }

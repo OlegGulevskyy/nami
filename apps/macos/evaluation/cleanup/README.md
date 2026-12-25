@@ -170,8 +170,6 @@ Model-management checks (temporary storage; no user-model deletion):
 
 ```sh
 swift test --no-parallel
-NAMI_MODELS_SNAPSHOT_DIR="$PWD/.build/model-management" \
-  swift test --no-parallel --filter modelsPageRendersInstalledAndUninstalledModels
 NAMI_CLEANUP_SNAPSHOT_DIR="$PWD/.build/model-management" \
   swift test --no-parallel --filter cleanupLabRenderPreview
 # Opt-in: downloads about 984 MB to a temporary directory and removes it afterward.

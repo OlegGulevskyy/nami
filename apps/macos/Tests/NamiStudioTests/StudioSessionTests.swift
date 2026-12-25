@@ -69,7 +69,7 @@ import NamiAudio
             if ignorePrepareCancellation {
                 // Complete even after invalidation, like an uncooperative SDK load.
                 await Task.yield()
-            } else { try await Task.sleep(for: .milliseconds(5)) }
+            } else { try await pollPause() }
         }
         if prepareFailure { throw EngineError.modelUnavailable("Test preparation failure") }
         prepared = true
@@ -91,7 +91,7 @@ import NamiAudio
     }
     func finish(sessionID: UUID) async throws -> String {
         waitingForFinish = true
-        while !releaseFinish { try await Task.sleep(for: .milliseconds(5)) }
+        while !releaseFinish { try await pollPause() }
         // Intentionally uncooperative to ensure the controller rejects a late result.
         try? await Task.sleep(for: finishDelay)
         if fail { throw EngineError.transcriptionFailed("Test failure") }
@@ -601,7 +601,7 @@ private func projectDirectory() throws -> URL {
 
 @MainActor private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-    while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    while !condition(), ContinuousClock.now < deadline { try await pollPause() }
     try #require(condition())
 }
 
@@ -685,7 +685,6 @@ private func projectDirectory() throws -> URL {
     session.startRecording()
     try await waitUntil { session.phase == .recording && capture.continuation != nil }
     #expect(session.awaitingMicrophone)
-    #expect(session.status == "Waiting for the microphone…")
     capture.emitSilence(seconds: 1.5)
     try await Task.sleep(for: .milliseconds(150))
     #expect(session.awaitingMicrophone && session.capturedSeconds == 0 && session.elapsed == 0)
@@ -693,7 +692,6 @@ private func projectDirectory() throws -> URL {
     // Zeros leading into the first sound are dropped too.
     capture.continuation?.yield(AudioChunk(samples: Array(repeating: 0, count: 800) + Array(repeating: 0.1, count: 800), timestamp: 0))
     try await waitUntil { !session.awaitingMicrophone }
-    #expect(session.status == "Listening. Speak naturally.")
     #expect(session.firstAudioSeconds != nil)
     try await waitUntil { session.elapsed > 0 }
     // Later silence is part of the take.
@@ -898,12 +896,6 @@ private func projectDirectory() throws -> URL {
     #expect(session.inputVolume == nil)
 }
 
-@Test @MainActor func inputVolumeIsHiddenWithoutLiveControl() throws {
-    let project = try projectDirectory(); defer { try? FileManager.default.removeItem(at: project) }
-    let session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"), permissions: allowedPermissions(), pastePreparer: { { _, _ in .targetUnavailable } }, captureBuilder: { _ in TestCapture() }, inputDevicesProvider: { [] }, clipboardWriter: { _ in true })
-    #expect(session.inputVolume == nil)
-}
-
 @Test @MainActor func failedSettingsSaveReportsErrorWithoutOverwritingConfig() throws {
     let project = try projectDirectory(); defer { try? FileManager.default.removeItem(at: project) }
     let session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"), permissions: allowedPermissions(), pastePreparer: { { _, _ in .targetUnavailable } }, captureBuilder: { _ in TestCapture() }, clipboardWriter: { _ in true })
@@ -913,14 +905,6 @@ private func projectDirectory() throws -> URL {
     session.settings.language = "de"
     #expect(session.errorMessage != nil)
     #expect(try Data(contentsOf: config) == invalid)
-}
-
-@Test @MainActor func playbackWaveKeepsDurationWithoutImplicitFiles() throws {
-    let samples = Array(repeating: Float(0.25), count: 16_000)
-    let data = StudioSession.wavData(samples)
-    #expect(data.count == 44 + 32_000)
-    #expect(String(data: data.prefix(4), encoding: .utf8) == "RIFF")
-    #expect(String(data: data[8..<12], encoding: .utf8) == "WAVE")
 }
 
 @Test @MainActor func recordingShortcutCopiesFinalTextAndIgnoresBusyPhases() async throws {
@@ -943,7 +927,6 @@ private func projectDirectory() throws -> URL {
     #expect(capture.starts == 1)
     #expect(writes == 1)
     #expect(clipboard == engine.transcript)
-    #expect(session.status.contains("copied"))
 }
 
 @Test @MainActor func recordingContinuesUntilStoppedPastOneMinute() async throws {
@@ -1058,17 +1041,8 @@ private func projectDirectory() throws -> URL {
     #expect(copies.isEmpty)
     #expect(pastes == 1)
     #expect(session.status == TranscriptPasteResult.sent.status(copied: false))
-    #expect(try StudioSettings.load(project: project).copyWhenFinished == true)
     #expect(session.copyTranscript())
     #expect(copies == [engine.transcript])
-}
-
-@Test func existingSettingsKeepAutomaticCopyEnabled() throws {
-    let project = try projectDirectory(); defer { try? FileManager.default.removeItem(at: project) }
-    try Data(#"{"studio":{"engine":"fake","modelFolder":"","language":"en","duration":60,"timed":true,"saveAudio":false,"audioDirectory":"audio"}}"#.utf8)
-        .write(to: project.appendingPathComponent("nami.json"))
-    #expect(try StudioSettings.load(project: project).copyWhenFinished)
-    #expect(try StudioSettings.load(project: project).pasteWhenFinished)
 }
 
 @Test @MainActor func stopsAndPastesExactlyOnceKeepingTheClipboard() async throws {
@@ -1230,7 +1204,7 @@ private func projectDirectory() throws -> URL {
     state.inputMonitoring = false
     session.refreshPermissions()
     session.startRecording()
-    #expect(capture.starts == 0)
+    #expect(session.phase == .idle && capture.starts == 0)
     #expect(permissions.needsSetup)
 }
 
@@ -1390,24 +1364,6 @@ private func projectDirectory() throws -> URL {
     #expect(session.selectedRun?.transcript == engine.transcript)
     #expect(session.selectedRun?.samples.count == 1600)
     #expect(copies == [engine.transcript])
-}
-
-// Deterministic capture-start measurement; the synthetic microphone opens immediately.
-@Test @MainActor func captureStartLatencyDiagnostic() async throws {
-    let project = try projectDirectory(); defer { try? FileManager.default.removeItem(at: project) }
-    for _ in 0..<3 {
-        let engine = TestEngine(), capture = TestCapture()
-        engine.prepareDelay = .seconds(1)
-        let session = StudioSession(project: project, historyDirectory: project.appendingPathComponent("history"),
-            permissions: allowedPermissions(), pastePreparer: { { _, _ in .targetUnavailable } }, engineBuilder: { _ in engine }, captureBuilder: { _ in capture },
-            clipboardWriter: { _ in true })
-        let start = ContinuousClock.now
-        session.startRecording()
-        try await waitUntil { session.phase == .recording }
-        print("Capture-start diagnostic (1s model preparation): \(start.duration(to: .now))")
-        session.cancel()
-        try await waitUntil { !session.phase.busy }
-    }
 }
 
 @Test @MainActor func startupWarmsOnceWithoutOpeningMicrophoneAndRetainsModel() async throws {

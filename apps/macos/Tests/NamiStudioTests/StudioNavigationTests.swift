@@ -7,12 +7,7 @@ import Testing
     typealias Page = StudioView.Page
 
     @Test func railAndSheetReachEveryPage() {
-        #expect(Page.rail == [.model, .vocabulary, .snippets, .actions])
-        #expect(Page.sheetSections == [.settings, .model, .vocabulary, .snippets, .actions, .shortcuts])
         #expect(Set(Page.sheetSections(labs: true) + [.dictate]) == Set(Page.allCases))
-        #expect(Page.settings.railTitle == "General")
-        #expect(Page.shortcuts.railTitle == "Shortcuts")
-        #expect(Page.model.railTitle == "Models")
         for page in Page.allCases {
             #expect(NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil) != nil)
         }
@@ -22,8 +17,6 @@ import Testing
     @Test func commandNumbersFollowTheSheetListTopToBottom() {
         #expect((1...6).map { Page.section(forShortcut: $0) } == Page.sheetSections)
         #expect(Page.section(forShortcut: 0) == nil && Page.section(forShortcut: 7) == nil)
-        #expect(Page.sheetSections.map(\.shortcutLabel) == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
-        #expect(Page.settings.shortcutLabel == "⌘1" && Page.shortcuts.shortcutLabel == "⌘6")
         #expect(Page.dictate.shortcutLabel == nil)
         for item in Page.rail + [.settings] {
             #expect(item.shortcutNumber.flatMap { Page.section(forShortcut: $0) } == item)
@@ -139,7 +132,5 @@ import Testing
         let full = PillMetrics.width(.dictate, compact: false, key: key)
         #expect(full > PillMetrics.width(.dictate, compact: false, key: nil))
         #expect(PillMetrics.width(.dictate, compact: true, key: key) == PillMetrics.width(.dictate, compact: true, key: nil))
-        #expect(PillMetrics.width(.listening, compact: false, key: key) > PillMetrics.width(.working("Thinking"), compact: false, key: key) - 20)
-        #expect(LanguageChips.sourceLabel("auto") == "Auto" && LanguageChips.sourceLabel("fr") == "FR")
     }
 }

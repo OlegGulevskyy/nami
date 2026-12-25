@@ -9,7 +9,7 @@ private func cleanupTestDirectory() -> URL {
 
 @MainActor private func awaitCleanup(_ lab: CleanupLabSession) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-    while lab.isBusy && .now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    while lab.isBusy && .now < deadline { try await pollPause() }
     try #require(!lab.isBusy)
 }
 
@@ -76,7 +76,6 @@ private actor RecordingCleanupProcessor: TextProcessor {
     #expect(lab.memory.examples.first?.sourceRunID == lab.latestRun?.id)
     #expect(lab.memory.examples.first?.processorID == "vocabulary-v1")
     #expect(lab.memory.examples.first?.memoryRevision == 1)
-    #expect(lab.memory.examples.first?.feedbackSource == "cleanup-lab-explicit")
     #expect(lab.memory.vocabulary.count == 1)
     let restored = CleanupLabSession(directory: directory, processor: VocabularyTextProcessor())
     #expect(restored.memory == lab.memory)

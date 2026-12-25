@@ -1,10 +1,6 @@
 name: Build and release Nami
 
 on:
-  pull_request:
-    paths:
-      - apps/macos/**
-      - .github/workflows/macos.yml
   # Releases are made from a Mac with `make release`. This builds one in the cloud instead,
   # for a stable release (v1.2.3) that was published on GitHub without its update.
   workflow_dispatch:

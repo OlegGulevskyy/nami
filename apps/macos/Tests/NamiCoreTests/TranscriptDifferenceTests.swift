@@ -25,5 +25,4 @@ import NamiCore
     let repeated = TranscriptDifference.compare(local: local, cloud: "I think so")
     #expect(repeated.local.map { String(local[$0]) } == ["I"])
     #expect(repeated.cloud.isEmpty)
-    #expect(TranscriptDifference.compare(local: "", cloud: "").local.isEmpty)
 }

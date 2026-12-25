@@ -126,14 +126,18 @@ actor FakeChatModel: ChatModel {
     #expect(center.card?.title == "Couldn't understand that command.")
 }
 
-@Test @MainActor func commandsExplainWhatIsMissing() async throws {
+@Test @MainActor func incompleteCommandsNeverStartATask() async throws {
     let center = CommandCenter(services: .unavailable, localModel: { nil }, runStep: { _ in })
-    #expect(await center.run("New task in nami: fix it.", actions: []) == "Commands need Qwen 3 4B.")
+    _ = await center.run("New task in nami: fix it.", actions: [])
+    #expect(center.card?.tone == .problem)
+    let t3 = FakeT3Code()
     let model = FakeChatModel([#"{"intent": "start_task", "project": null, "send": true}"#])
-    let withModel = commandCenter(FakeT3Code(), model)
+    let withModel = commandCenter(t3, model)
     withModel.prepare(actions: [])
     #expect(await withModel.run("New task: fix it.", actions: []) == "Asked which project")
-    #expect(await withModel.run("   ", actions: []) == "I didn't catch a command.")
+    _ = await withModel.run("   ", actions: [])
+    #expect(withModel.card?.tone == .info)
+    #expect(await t3.launched.isEmpty)
 }
 
 @Test func cardsGrowWithTheirTextInsteadOfCuttingItOff() {

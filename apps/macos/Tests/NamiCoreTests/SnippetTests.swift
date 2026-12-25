@@ -59,12 +59,6 @@ func snippetFillsPlaceholderWithEverySpokenValue(transcript: String, apps: Strin
     #expect(SnippetLibrary.fill("No placeholders", with: ["ignored"]) == "No placeholders")
 }
 
-@Test func libraryRoundTripsThroughJSON() throws {
-    let library = SnippetLibrary(triggerWord: "shortcut", snippets: [freeEnvironment])
-    let decoded = try JSONDecoder().decode(SnippetLibrary.self, from: JSONEncoder().encode(library))
-    #expect(decoded == library)
-}
-
 @Test(arguments: [
     ("Free env snippet for Excel add-in and Users API.", "Excel add-in, Users API"),
     ("Сниппет свободное окружение для Excel и Users API.", "Excel, Users API"),

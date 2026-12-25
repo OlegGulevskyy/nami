@@ -793,11 +793,21 @@ Sample history is available only in debug snapshot mode; normal launches use rea
 Requires Apple Silicon, macOS 14+, Xcode with Swift 6.2+, and network access to
 resolve the pinned Swift package dependencies on the first build.
 
-Run from this directory:
+Run the checks from this directory, or with `make app-test` from the repository root.
+They compile once. `--no-parallel` keeps tests from timing out while they wait for
+each other:
 
 ```sh
-swift test
+python3 -m unittest discover -s Scripts -p 'test_*.py'
+swift test --no-parallel
 python3 Scripts/smoke.py
+```
+
+The tests run on a Mac only, not on GitHub. Some of them briefly open windows.
+
+The release build of the CLI is a separate full compile and is not part of the checks:
+
+```sh
 swift build -c release
 .build/release/nami-bench help
 ```

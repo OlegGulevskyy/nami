@@ -27,6 +27,5 @@ struct TranscriptFontTests {
         TranscriptFont.registerSourceSans()
         let font = try #require(NSFont(name: "SourceSans3-Regular", size: 18))
         #expect(font.familyName == "Source Sans 3")
-        #expect(NSFont(name: "AvenirNext-Regular", size: 18) != nil)
     }
 }

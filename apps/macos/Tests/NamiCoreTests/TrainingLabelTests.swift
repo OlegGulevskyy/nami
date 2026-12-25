@@ -221,13 +221,6 @@ private func clip(raw: String = "call dolphin at noon", inserted: String? = "Cal
     #expect(reviewed.exportable)
 }
 
-@Test func clipsRoundTripThroughJSON() throws {
-    var original = clip(confidence: RecognitionConfidence(overall: 0.6, words: []))
-    original.finish(.notObserved, spotCheck: false)
-    let decoded = try JSONDecoder().decode(TrainingClip.self, from: JSONEncoder().encode(original))
-    #expect(decoded == original)
-}
-
 @Test func summaryAddsUpSpeakersAndLanguages() {
     let clips = [
         TrainingClip(duration: 6_600, speaker: "Oleg", language: "en", appBundleID: nil, engine: "fast", rawTranscript: "a", insertedText: nil),

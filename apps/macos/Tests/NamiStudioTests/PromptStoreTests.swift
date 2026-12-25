@@ -50,7 +50,7 @@ private actor PromptProbeProcessor: TextProcessor {
     lab.cleanupLab.input = "playground sample"
     lab.cleanupLab.compare()
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-    while lab.cleanupLab.isBusy && .now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    while lab.cleanupLab.isBusy && .now < deadline { try await pollPause() }
     #expect(!lab.cleanupLab.isBusy)
     #expect(store.records.first?.source == "Playground cleanup")
     #expect(await small.requests.last?.prompts[.qwenSystem] == "Changed later")

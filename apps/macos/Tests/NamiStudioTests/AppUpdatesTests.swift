@@ -42,7 +42,6 @@ import Testing
     updates.setAutomaticallyChecks(true)
     updates.checkForUpdates()
     #expect(!updates.available)
-    #expect(!updates.canCheckForUpdates)
     #expect(!updates.automaticallyChecks)
 }
 

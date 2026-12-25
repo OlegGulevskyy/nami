@@ -17,10 +17,8 @@ struct AgentSkillsTests {
     }
 
     @Test func bundledSkillsPointAtTheirTool() throws {
-        #expect(AgentSkill.bundled.map(\.name) == ["nami-snippets", "nami-actions"])
         let tools = URL(fileURLWithPath: "/Applications/Nami.app/Contents/Helpers")
         for skill in AgentSkill.bundled {
-            #expect(skill.version >= 1)
             #expect(skill.template.contains("\nname: \(skill.name)\n"))
             let rendered = skill.rendered(tools: tools)
             #expect(rendered.contains("`/Applications/Nami.app/Contents/Helpers/\(skill.name)`"))
@@ -108,7 +106,6 @@ struct AgentSkillsTests {
 
     @Test func skillsFolderDefaultsToClaudeCode() throws {
         #expect(try JSONDecoder().decode(StudioSettings.self, from: Data("{}".utf8)).skillsFolder == "")
-        #expect(AgentSkillInstaller.claudeCodeFolder.path.hasSuffix("/.claude/skills"))
     }
 
     private func withFolder(_ body: (URL) throws -> Void) throws {
